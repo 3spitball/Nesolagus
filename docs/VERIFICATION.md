@@ -140,6 +140,10 @@ changed. Architecture and formulas are in [DESIGN.md](DESIGN.md).
   `test_select` 15, `test_book` 4, `test_uci` 22, plus `perft`), 13 Python
   dev-tool cases (`tool_unit_tests`), `uci_handshake`, and `differential`
   (Python 3.7.9 / python-chess 1.10.0).
+- **CI (2026-12-24):** push run
+  [`51690005754`](https://github.com/3spitball/Nesolagus/actions/runs/51690005754)
+  on code commit `2220665` passed all four jobs (Linux GCC Release, Linux
+  Clang Release, Windows MSVC Release, Linux ASan+UBSan).
 
 ## v1.0.0 and earlier (historical record)
 

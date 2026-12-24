@@ -735,15 +735,15 @@ mutex-protected `send()` because `go` runs `Searcher` on a `std::thread` worker.
 - **Perft:** standard CPW positions; `perft` makes pseudo-legal moves and skips
   those leaving the mover in check (castling is pre-validated), then verifies
   the board is restored (FEN, key, ply, consistency).
-- **Search tests (`test_search`, 21 tests):** evaluation symmetry/breakdown,
+- **Search tests (`test_search`, 22 tests):** evaluation symmetry/breakdown,
   material/passed-pawn terms, mate in 1/2/3, terminal and draw rules inside
   search, free-piece capture, depth/node limits, `searchmoves`, exact root
   candidates/iteration history, exact scores in mate positions, qsearch
-  stalemate exact-0 scoring, TT entries skipped at `halfmove_clock >= 80`,
-  qsearch repetition draw at `halfmove_clock >= 4`, node-limit snapshot
-  behavior, stop during infinite search, `go infinite` dominating
-  depth/nodes/time in `Searcher`, hard deadline, TT resize, time-budget
-  allocation and extreme/NaN/inf inputs.
+  stalemate exact-0 scoring and stand-pat cutoff override, TT entries skipped at
+  `halfmove_clock >= 80`, qsearch repetition draw at `halfmove_clock >= 4`,
+  node-limit snapshot behavior, stop during infinite search, `go infinite`
+  dominating depth/nodes/time in `Searcher`, hard deadline, TT resize,
+  time-budget allocation and extreme/NaN/inf inputs.
 - **Selection tests (`test_select`, 12 tests):** SplitMix64 reproducibility/
   range and Gaussian bounds, level preset validity and strict monotonicity,
   time budget options/pressure plus the 200 ms safety margin, zero budget at
@@ -773,6 +773,12 @@ mutex-protected `send()` because `go` runs `Searcher` on a `std::thread` worker.
   plain `go`, tiny clocks and nodes=1 fallback, and `movestogo` with tiny
   clocks. Tests wait for the worker before reading/replacing output, or send
   `stop`/`quit` then wait.
+- **Tool unit tests (CTest `tool_unit_tests`, 10 tests):** Python unit tests for
+  the dev-only tooling: decision parsing/validation, match issue counting,
+  policy-metric tie breaking, PGN move numbering from FEN, paired blunder
+  deltas, shared complexity buckets, clocked self-play fixed-flag rejection,
+  match resume metadata/binary fingerprints, and per-level/Stockfish cache
+  config fingerprints with schema invalidation.
 - **Scripted subprocess client (`tests/uci_client.py`, CTest
   `uci_handshake`):** stdlib-only end-to-end checks of handshake, noise
   handling, `go depth`, forced move, mate-score formatting, `go infinite` +
@@ -864,24 +870,24 @@ below.
 
 ### Builds and tests
 
-- **Release CTest (post-audit current sources, temporary build directory
-  outside the repository):** 8/8 targets pass in 9.70 s: `test_board` (18
-  tests), `perft`, `test_search` (21), `test_select` (12), `test_book` (4),
-  `test_uci` (21), `uci_handshake`, and `differential`. `differential` ran
-  against `python-chess` (CMake selected Python 3.14 with python-chess 1.11.2)
-  and matched 798 legal-move positions and 8 perft cases; earlier full
+- **Release CTest (current sources, temporary build directory outside the
+  repository):** 9/9 targets pass in 6.92 s: `test_board` (18 tests), `perft`,
+  `test_search` (22), `test_select` (12), `test_book` (4), `test_uci` (21),
+  `uci_handshake`, `tool_unit_tests` (10), and `differential`. `differential`
+  ran against `python-chess` (CMake selected Python 3.14 with python-chess
+  1.11.2) and matched 798 legal-move positions and 8 perft cases; earlier full
   `tools/differential.py` runs matched 5,589 positions and 14 perft cases.
   When `python-chess` is unavailable, the test still exits 77 as described
   above. The repository's frozen Phase 4 binary (`build/nesolagus.exe`) was not
   rebuilt; its earlier 8/8 Release CTest took 9.7 s with the pre-audit counts
   (`test_search` 19, `test_uci` 19).
-- **Debug build (assertions on):** post-audit current sources in a temporary
-  build directory outside the repository; 8/8 CTest pass in 31.98 s (perft and
+- **Debug build (assertions on):** current sources in a temporary build
+  directory outside the repository; 9/9 CTest pass in 23.80 s (perft and
   test_uci dominate).
-- **RelWithDebInfo + ASan/UBSan:** post-audit current sources in a temporary
-  build directory outside the repository (`-DNESOLAGUS_SANITIZE=ON`); 8/8
-  CTest pass in 18.35 s with no sanitizer findings. The repository `build/`
-  Release binary was not rebuilt.
+- **RelWithDebInfo + ASan/UBSan:** current sources in a temporary build
+  directory outside the repository (`-DNESOLAGUS_SANITIZE=ON`); 9/9 CTest pass
+  in 16.07 s with no sanitizer findings. The repository `build/` Release binary
+  was not rebuilt.
 - **Perft:** suite passes; Phase 1 deep spot checks: startpos depth 6 =
   119,060,324, Kiwipete depth 5 = 193,690,690 (≈22–25M nps Release).
 
@@ -1058,20 +1064,21 @@ changed for the fixes below; tests and dev tooling also changed.
 6. **Tooling cleanup:** removed the dead `_with_complexity` helper and the
    no-op transcript loop.
 7. **Regression tests:** audit fixes added `test_search` cases
-   `tt_entries_are_skipped_near_fifty_move_limit` and
-   `qsearch_recognizes_repetition_draw`, and `test_uci` cases
+   `tt_entries_are_skipped_near_fifty_move_limit`,
+   `qsearch_recognizes_repetition_draw`, and
+   `qsearch_stalemate_overrides_stand_pat_cutoff`, and `test_uci` cases
    `pipelined_stop_then_go_starts_a_new_search` and
-   `movestogo_and_tiny_clocks_still_return_a_legal_move`. The suite now has 76
-   unit tests (`test_board` 18, `test_search` 21, `test_select` 12,
-   `test_book` 4, `test_uci` 21) plus `perft`, `uci_handshake`, and
-   `differential`.
+   `movestogo_and_tiny_clocks_still_return_a_legal_move`. The suite now has 77
+   C++ unit tests (`test_board` 18, `test_search` 22, `test_select` 12,
+   `test_book` 4, `test_uci` 21) plus 10 Python tool unit tests
+   (`tool_unit_tests`), `perft`, `uci_handshake`, and `differential`.
 
 ### Hardening verification (local)
 
-- **Builds/tests:** post-audit current-source Release CTest 8/8 in 9.70 s,
-  Debug 8/8 in 31.98 s, and RelWithDebInfo ASan+UBSan 8/8 in 18.35 s, all in
-  temporary build directories outside the repository (LLVM-MinGW GCC). The
-  repository `build/nesolagus.exe` was not rebuilt.
+- **Builds/tests:** current-source Release CTest 9/9 in 6.92 s, Debug 9/9 in
+  23.80 s, and RelWithDebInfo ASan+UBSan 9/9 in 16.07 s, all in temporary build
+  directories outside the repository (LLVM-MinGW GCC). The repository
+  `build/nesolagus.exe` was not rebuilt.
 - **Targeted checks:** a Release external UCI check confirmed pipelined `stop`
   then `go depth 2` produces two `bestmove`s and a depth-2 second search, and a
   near-fifty-move position (`halfmove 98`) reports `score cp 0` instead of a

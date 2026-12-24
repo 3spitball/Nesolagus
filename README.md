@@ -95,6 +95,7 @@ On multi-config generators add `-C Release`. The suite contains:
 | `test_select` | RNG bounds/determinism, level preset validity and monotonicity, time budget options/pressure, 200 ms safety margin and 230 ms zero-budget floor, low-clock 50% cap and 630/631 ms spendable boundary, pre/post-search complexity, style bias consistency (including shared pre-move evaluation), selection determinism and candidate-only outputs, style bias flow, temptation mistake channel and severity bounds, mate lock, fallback and book single-candidate probability 1.0, real-search integration, decision-log fields |
 | `test_book` | Embedded book data validation (56 lines, 8–10 plies, legal unique lines, weights, first-move shares), branch weight accumulation, transpositions, legal leaves/out-of-book, direct stored-entry choice without revalidation, weighted reproducibility and distribution, comment/malformed-text parser behavior |
 | `test_uci` | In-process UCI tests: handshake, options validation, `position` (`startpos`/FEN/`moves`), `ucinewgame`, `go` limits/`searchmoves`/mate `info`, `go infinite` + `isready` + `stop`, infinite dominance over co-specified limits, finish-race next-`go` acceptance, pipelined `stop` then new `go`, `quit` during search, forced moves, Hash resize, malformed input, debug decision log/determinism/seed changes, instant weighted book replies, `OwnBook`/out-of-book behavior, book gating on restricted `go`, single-candidate book/fallback probability 1.0, level depth caps, plain-`go` default depth, tiny clocks, `movestogo` with tiny clocks, and node fallback |
+| `tool_unit_tests` | Python unit tests for the dev-only tooling: decision parsing/validation, match issue counting, policy-metric tie breaking, PGN move numbering from FEN, paired blunder deltas, shared complexity buckets, clocked self-play flag rejection, match resume metadata/fingerprints, and per-level/Stockfish cache configs |
 | `uci_handshake` | Python (stdlib only) subprocess client: handshake, noisy input, `go depth`/forced/mate/`go infinite` + `stop`, `go infinite` + limits waiting for `stop`, rapid consecutive `go depth 1` after `bestmove`, Phase 3 debug/seed determinism, book/book-off/out-of-book, candidate probability checks including book/fallback 1.0, level depth caps and time cap, `quit` exit code, `--version` |
 | `differential` | Dev-only comparison against `python-chess` (skipped with exit 77 if not installed): legal move lists and perft counts, run with `--quick` under CTest |
 
@@ -141,16 +142,17 @@ GCC; `.github/workflows/ci.yml` was then verified on GitHub Actions for Linux
 GCC, Linux Clang, Windows MSVC, and Linux ASan+UBSan (see
 [Recorded CI Verification](#recorded-ci-verification)).
 
-- **Release CTest (post-audit current sources, temporary build outside the
-  repository):** 8/8 targets pass in 9.70 s: `test_board` (18 tests), `perft`,
-  `test_search` (21), `test_select` (12), `test_book` (4), `test_uci` (21),
-  `uci_handshake`, `differential`. The differential target ran against
-  `python-chess` (Python 3.14 with python-chess 1.11.2 via CMake) and matched
-  798 positions plus 8 perft cases; earlier full `tools/differential.py` runs
-  matched 5,589 positions and 14 perft cases. The repository's frozen Phase 4
-  `build/nesolagus.exe` was not rebuilt; its earlier 8/8 Release run took 9.7 s
-  with the pre-audit test counts (`test_search` 19, `test_uci` 19). Current
-  Debug/ASan verification builds are noted below.
+- **Release CTest (current sources, temporary build outside the repository):**
+  9/9 targets pass in 6.92 s: `test_board` (18 tests), `perft`, `test_search`
+  (22), `test_select` (12), `test_book` (4), `test_uci` (21), `uci_handshake`,
+  `tool_unit_tests` (10), and `differential`. The differential target ran
+  against `python-chess` (Python 3.14 with python-chess 1.11.2 via CMake) and
+  matched 798 positions plus 8 perft cases; earlier full
+  `tools/differential.py` runs matched 5,589 positions and 14 perft cases. The
+  repository's frozen Phase 4 `build/nesolagus.exe` was not rebuilt; its
+  earlier 8/8 Release run took 9.7 s with the pre-audit test counts
+  (`test_search` 19, `test_uci` 19). Current Debug/ASan verification builds are
+  noted below.
 - **Perft:** suite passes; Phase 1 deep checks measured startpos depth 6 =
   119,060,324 and Kiwipete depth 5 = 193,690,690 (≈22–25M nps in Release).
 - **Search benchmarks** (Release, 16 MB hash, `Seed=12345`, depth 6, median of
@@ -248,11 +250,11 @@ GCC, Linux Clang, Windows MSVC, and Linux ASan+UBSan (see
   132 decisions; movetext SHA-256 `8d9033b5...75125a89`). Unit and UCI
   subprocess tests also verify repeated fixed-seed decision logs and changes
   with a different seed.
-- **Debug/sanitizer builds (post-audit current sources, temporary build
-  directories outside the repository):** Debug (assertions on) passes 8/8
-  CTest in 31.98 s; RelWithDebInfo + `-DNESOLAGUS_SANITIZE=ON` (ASan/UBSan)
-  passes 8/8 CTest in 18.35 s. Both used LLVM-MinGW GCC and include all six
-  audit fixes. The repository `build/` Release binary was not rebuilt.
+- **Debug/sanitizer builds (current sources, temporary build directories
+  outside the repository):** Debug (assertions on) passes 9/9 CTest in 23.80 s;
+  RelWithDebInfo + `-DNESOLAGUS_SANITIZE=ON` (ASan/UBSan) passes 9/9 CTest in
+  16.07 s. Both used LLVM-MinGW GCC and include all six audit fixes. The
+  repository `build/` Release binary was not rebuilt.
 - **Phase 5 audit fixes (presets untouched):**
   1. `handle_go` now joins a stopped-but-active search when `stop` was already
      sent (e.g. pipelined `stop` then `go`), clears the stop flag, and starts
@@ -275,9 +277,10 @@ GCC, Linux Clang, Windows MSVC, and Linux ASan+UBSan (see
      keep their by-complexity buckets.
   6. The dead `_with_complexity` helper and a no-op transcript loop were
      removed.
-  Audit regression coverage brings `test_search` to 21 and `test_uci` to 21
-  cases; the new `movestogo_and_tiny_clocks_still_return_a_legal_move` case
-  covers the `movestogo`/tiny-clock edge case.
+  Audit regression coverage brings `test_search` to 22 and `test_uci` to 21
+  cases; the added `qsearch_stalemate_overrides_stand_pat_cutoff` and
+  `movestogo_and_tiny_clocks_still_return_a_legal_move` cases cover the
+  qsearch stalemate and `movestogo`/tiny-clock edge cases.
 - **Phase 5 malformed-input fuzzing (dev-only harness):** 40 Release processes
   (40,077 injected lines including oversize tokens, malformed FEN/options,
   random legal/illegal moves, and raw byte fragments) and 6 RelWithDebInfo

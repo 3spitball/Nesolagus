@@ -1,6 +1,8 @@
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -207,37 +209,41 @@ TEST(time_budget_options_and_pressure) {
   limits.wtime_ms = 1000;
   limits.btime_ms = 1000;
   const TimeBudget base = compute_time_budget(true, limits);
-  CHECK_EQ(base.soft_ms, 25);
-  CHECK_EQ(base.hard_ms, 50);
+  // reserve = clamp(1000/24, 220, 320) = 220; spendable = 970 - 220 = 750;
+  // base = 750/64 = 11; soft = round(11 * 0.25) = 3; hard = 3 + 2 + 0 = 5.
+  CHECK_EQ(base.soft_ms, 3);
+  CHECK_EQ(base.hard_ms, 5);
 
   TimeOptions options;
   options.factor = 0.5;
   const TimeBudget half = compute_time_budget(true, limits, options);
-  CHECK_EQ(half.soft_ms, 13);
-  CHECK_EQ(half.hard_ms, 33);
+  CHECK_EQ(half.soft_ms, 1);
+  CHECK_EQ(half.hard_ms, 3);
 
   options.factor = 1.0;
   options.complexity = 1.0;
   const TimeBudget complex = compute_time_budget(true, limits, options);
-  CHECK_EQ(complex.soft_ms, 33);
-  CHECK_EQ(complex.hard_ms, 66);
+  // complexity 1.0 -> multiplier 0.25 + 0.62 + 2.20 = 3.07.
+  CHECK_EQ(complex.soft_ms, 34);
+  CHECK_EQ(complex.hard_ms, 44);
   CHECK(complex.soft_ms > base.soft_ms);
 
-  // The 80% spendable cap and the overhead/safety reserve always win.
+  // A huge factor caps the single move at the smooth 80% cap of spendable.
   limits.movestogo = 1;
   TimeOptions fast;
   fast.factor = 4.0;
   fast.complexity = 1.0;
   const TimeBudget capped = compute_time_budget(true, limits, fast);
-  CHECK_EQ(capped.soft_ms, 616);
-  CHECK_EQ(capped.hard_ms, 616);
-  CHECK(capped.hard_ms <= 1000 - 30 - 200);
+  CHECK_EQ(capped.soft_ms, 596);
+  CHECK_EQ(capped.hard_ms, 596);
+  CHECK(capped.hard_ms <= 1000 - 30 - 220);
   limits.movestogo = 0;
 
-  // The 200 ms safety margin above MoveOverhead is never planned as spending.
+  // The adaptive reserve floor is 220 ms above MoveOverhead; at or below it
+  // the budget is zero and UCI takes the synchronous emergency path.
   TimeLimits floor_clock;
   floor_clock.move_overhead_ms = 30;
-  floor_clock.wtime_ms = 230;
+  floor_clock.wtime_ms = 250;  // usable 220 == reserve 220
   const TimeBudget floor_budget = compute_time_budget(true, floor_clock);
   CHECK_EQ(floor_budget.soft_ms, 0);
   CHECK_EQ(floor_budget.hard_ms, 0);
@@ -247,32 +253,71 @@ TEST(time_budget_options_and_pressure) {
       compute_time_budget(true, floor_clock, low_boost);
   CHECK_EQ(floor_boost_budget.soft_ms, 0);
   CHECK_EQ(floor_boost_budget.hard_ms, 0);
+  floor_clock.wtime_ms = 251;  // usable 221 -> spendable 1
+  const TimeBudget tiny_budget = compute_time_budget(true, floor_clock);
+  CHECK_EQ(tiny_budget.soft_ms, 1);
+  CHECK_EQ(tiny_budget.hard_ms, 1);
 
-  // Below 400 ms spendable the cap tightens to 50%; a complexity bonus is
-  // still bounded by the cap and the hard deadline never exceeds it.
+  // The reserve grows as remaining/24 above ~5.3 s and saturates at 320 ms.
+  TimeLimits long_clock;
+  long_clock.move_overhead_ms = 0;
+  long_clock.wtime_ms = 10000;
+  long_clock.movestogo = 1;
+  TimeOptions huge_factor;
+  huge_factor.factor = 100.0;
+  huge_factor.complexity = 1.0;
+  const TimeBudget reserve_cap =
+      compute_time_budget(true, long_clock, huge_factor);
+  // reserve = min(320, 10000/24) = 320 -> spendable 9680 -> cap 80% = 7744.
+  CHECK_EQ(reserve_cap.soft_ms, 7744);
+  CHECK_EQ(reserve_cap.hard_ms, 7744);
+  long_clock.wtime_ms = 6000;  // reserve = 250 -> spendable 5750 -> cap 4600
+  const TimeBudget reserve_mid =
+      compute_time_budget(true, long_clock, huge_factor);
+  CHECK_EQ(reserve_mid.soft_ms, 4600);
+  CHECK_EQ(reserve_mid.hard_ms, 4600);
+  long_clock.wtime_ms = 5300;  // reserve = 220 -> spendable 5080
+  CHECK_EQ(compute_time_budget(true, long_clock, huge_factor).soft_ms, 4064);
+  long_clock.wtime_ms = 5304;  // reserve = 221 -> spendable 5083
+  CHECK_EQ(compute_time_budget(true, long_clock, huge_factor).soft_ms, 4066);
+
+  // The single-move cap rises smoothly from 50% at 150 ms spendable to 80% at
+  // 800 ms spendable (no 400 ms cliff).
+  TimeLimits cap_clock;
+  cap_clock.move_overhead_ms = 30;
+  cap_clock.movestogo = 1;
+  cap_clock.wtime_ms = 400;  // spendable 150 -> 50% cap
+  TimeBudget cap = compute_time_budget(true, cap_clock, huge_factor);
+  CHECK_EQ(cap.soft_ms, 75);
+  CHECK_EQ(cap.hard_ms, 75);
+  cap_clock.wtime_ms = 650;  // spendable 400 -> smooth cap 240
+  cap = compute_time_budget(true, cap_clock, huge_factor);
+  CHECK_EQ(cap.soft_ms, 240);
+  CHECK_EQ(cap.hard_ms, 240);
+  cap_clock.wtime_ms = 1000;  // spendable 750 -> smooth cap 596
+  cap = compute_time_budget(true, cap_clock, huge_factor);
+  CHECK_EQ(cap.soft_ms, 596);
+  CHECK_EQ(cap.hard_ms, 596);
+  CHECK(cap.hard_ms > 750 / 2);
+  CHECK(cap.hard_ms < 750 * 4 / 5);
+  cap_clock.wtime_ms = 1050;  // spendable 800 -> 80% cap
+  cap = compute_time_budget(true, cap_clock, huge_factor);
+  CHECK_EQ(cap.soft_ms, 640);
+  CHECK_EQ(cap.hard_ms, 640);
+
+  // Low clock with increment: horizon 40 and 3/4 of the increment.
   TimeLimits low_clock;
   low_clock.move_overhead_ms = 30;
   low_clock.wtime_ms = 500;
   low_clock.winc_ms = 50;
+  // spendable 250; base = 250/40 + floor(50*3/4) = 6 + 37 = 43.
   const TimeBudget low_budget = compute_time_budget(true, low_clock);
-  CHECK_EQ(low_budget.soft_ms, 46);
-  CHECK_EQ(low_budget.hard_ms, 92);
+  CHECK_EQ(low_budget.soft_ms, 11);
+  CHECK_EQ(low_budget.hard_ms, 15);
   const TimeBudget low_boost_low_budget =
       compute_time_budget(true, low_clock, low_boost);
-  CHECK_EQ(low_boost_low_budget.soft_ms, 60);
-  CHECK_EQ(low_boost_low_budget.hard_ms, 120);
-
-  TimeLimits boundary_low = low_clock;
-  boundary_low.wtime_ms = 630;  // spendable = 400 -> 50% cap
-  const TimeBudget boundary_low_budget =
-      compute_time_budget(true, boundary_low, fast);
-  CHECK_EQ(boundary_low_budget.soft_ms, 200);
-  CHECK_EQ(boundary_low_budget.hard_ms, 200);
-  boundary_low.wtime_ms = 631;  // spendable = 401 -> 80% cap
-  const TimeBudget boundary_high_budget =
-      compute_time_budget(true, boundary_low, fast);
-  CHECK_EQ(boundary_high_budget.soft_ms, 260);
-  CHECK_EQ(boundary_high_budget.hard_ms, 320);
+  CHECK_EQ(low_boost_low_budget.soft_ms, 130);  // capped at 50%-ish cap 130
+  CHECK_EQ(low_boost_low_budget.hard_ms, 130);
 
   TimeLimits stalled;
   stalled.move_overhead_ms = 30;
@@ -339,6 +384,155 @@ TEST(time_budget_options_and_pressure) {
   wrong_side.move_overhead_ms = 30;
   wrong_side.wtime_ms = 100;
   CHECK_EQ(compute_time_pressure(false, wrong_side), 0.0);
+}
+
+TEST(time_budget_pre_search_complexity_curve) {
+  // Clock 10000, overhead 30, reserve 320 => spendable 9650, base 150.
+  TimeLimits limits;
+  limits.move_overhead_ms = 30;
+  limits.wtime_ms = 10000;
+  TimeOptions options;
+
+  const struct {
+    double complexity;
+    long long soft;
+    long long hard;
+  } expected[] = {
+      {0.0, 38, 49},     {0.25, 61, 78},   {0.60, 93, 118},
+      {0.675, 100, 127}, {0.72, 269, 338}, {0.75, 437, 548},
+      {1.0, 461, 578},
+  };
+  for (const auto& row : expected) {
+    options.factor = 1.0;
+    options.complexity = row.complexity;
+    const TimeBudget budget = compute_time_budget(true, limits, options);
+    CHECK_EQ(budget.soft_ms, row.soft);
+    CHECK_EQ(budget.hard_ms, row.hard);
+  }
+
+  // Level factors scale the budget linearly while the cap is not binding.
+  options.factor = 0.45;
+  options.complexity = 0.75;
+  const TimeBudget low_level = compute_time_budget(true, limits, options);
+  CHECK_EQ(low_level.soft_ms, 197);
+  CHECK_EQ(low_level.hard_ms, 248);
+  options.factor = 1.25;
+  const TimeBudget high_level = compute_time_budget(true, limits, options);
+  CHECK_EQ(high_level.soft_ms, 547);
+  CHECK_EQ(high_level.hard_ms, 685);
+
+  // NaN clamps to 0 in the documented ways; infinite factor saturates at cap.
+  options.factor = 1.0;
+  options.complexity = std::numeric_limits<double>::quiet_NaN();
+  const TimeBudget nan_complexity =
+      compute_time_budget(true, limits, options);
+  CHECK_EQ(nan_complexity.soft_ms, 38);
+  CHECK_EQ(nan_complexity.hard_ms, 49);
+
+  options.factor = std::numeric_limits<double>::quiet_NaN();
+  options.complexity = 0.0;
+  const TimeBudget nan_factor = compute_time_budget(true, limits, options);
+  CHECK_EQ(nan_factor.soft_ms, 1);
+  CHECK_EQ(nan_factor.hard_ms, 3);
+
+  options.factor = std::numeric_limits<double>::infinity();
+  const TimeBudget inf_factor = compute_time_budget(true, limits, options);
+  CHECK_EQ(inf_factor.soft_ms, 7720);  // 80% of spendable 9650
+  CHECK_EQ(inf_factor.hard_ms, 7720);
+}
+
+TEST(simulated_clock_sequences_stay_safe_and_never_fallback) {
+  const double pattern[] = {0.0, 0.25, 0.30, 0.45,
+                            0.525, 0.60, 0.675, 0.75};
+  struct Scenario {
+    long long start_ms;
+    long long inc_ms;
+    int moves;
+    bool spend_hard;
+    long long latency_ms;
+  };
+  const Scenario scenarios[] = {
+      {1000, 0, 50, false, 5},      // 1+0, soft targets, 5 ms injected latency
+      {3000, 2000, 80, true, 20},   // 3+2, worst-case hard spend, 20 ms latency
+      {5000, 3000, 100, true, 20},  // 5+3, worst-case hard spend, 20 ms latency
+  };
+  for (const Scenario& scenario : scenarios) {
+    for (int level = 0; level < kLevelCount; ++level) {
+      long long remaining = scenario.start_ms;
+      TimeOptions options;
+      options.factor = kLevelPresets[level].time_factor;
+      for (int move = 0; move < scenario.moves; ++move) {
+        TimeLimits limits;
+        limits.move_overhead_ms = 30;
+        limits.wtime_ms = remaining;
+        limits.btime_ms = remaining;
+        limits.winc_ms = scenario.inc_ms;
+        limits.binc_ms = scenario.inc_ms;
+        options.complexity = pattern[move % 8];
+        const TimeBudget budget = compute_time_budget(true, limits, options);
+        const long long reserve =
+            std::max(220LL, std::min(320LL, remaining / 24));
+        const long long spendable =
+            std::max(0LL, remaining - limits.move_overhead_ms - reserve);
+        CHECK(spendable > 0);
+        CHECK(budget.soft_ms >= 1);
+        CHECK(budget.soft_ms <= budget.hard_ms);
+        CHECK(budget.hard_ms <= spendable);
+        // Reserve floor covers the 120 ms latency allowance plus the 100 ms
+        // own-clock margin gate at every step.
+        CHECK(remaining - budget.hard_ms - 120 >= 100);
+        const long long spent =
+            scenario.spend_hard ? budget.hard_ms : budget.soft_ms;
+        remaining =
+            remaining - spent - scenario.latency_ms + scenario.inc_ms;
+      }
+      CHECK(remaining > 220);
+    }
+  }
+
+  // movestogo ticks down 40..1 in a single sudden-death period.
+  long long remaining = 60000;
+  const int moves_to_go = 40;
+  for (int n = moves_to_go; n >= 1; --n) {
+    TimeLimits limits;
+    limits.move_overhead_ms = 30;
+    limits.wtime_ms = remaining;
+    limits.btime_ms = remaining;
+    limits.movestogo = n;
+    TimeOptions options;
+    options.factor = 1.0;
+    options.complexity = pattern[(moves_to_go - n) % 8];
+    const TimeBudget budget = compute_time_budget(true, limits, options);
+    const long long reserve =
+        std::max(220LL, std::min(320LL, remaining / 24));
+    const long long spendable =
+        std::max(0LL, remaining - limits.move_overhead_ms - reserve);
+    CHECK(spendable > 0);
+    CHECK(budget.soft_ms >= 1);
+    CHECK(budget.soft_ms <= budget.hard_ms);
+    CHECK(budget.hard_ms <= spendable);
+    CHECK(remaining - budget.hard_ms - 120 >= 100);
+    remaining = remaining - budget.hard_ms - 20;  // no increment
+  }
+  CHECK(remaining > 220);
+
+  // Fewer moves to go never shrinks the planned budget for the same clock.
+  TimeLimits tick;
+  tick.move_overhead_ms = 30;
+  tick.wtime_ms = 2000;
+  tick.btime_ms = 2000;
+  TimeOptions options;
+  options.factor = 1.0;
+  options.complexity = 0.6;
+  long long previous_soft = -1;
+  for (int n = 40; n >= 1; --n) {
+    tick.movestogo = n;
+    const TimeBudget budget = compute_time_budget(true, tick, options);
+    CHECK(budget.soft_ms >= previous_soft);
+    CHECK(budget.soft_ms <= budget.hard_ms);
+    CHECK(budget.hard_ms <= 2000 - 30 - 220);
+    previous_soft = budget.soft_ms;
+  }
 }
 
 TEST(complexity_estimation) {

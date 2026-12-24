@@ -27,11 +27,26 @@ struct TimeOptions {
 };
 
 // Computes safe soft/hard millisecond budgets for the side to move.
-// `movetime_ms` overrides the clock fields. `options.factor` and the
-// complexity bonus scale the planned budget, while the hard budget never
-// exceeds 80% of the spendable clock (50% when spendable <= 400 ms). In clock
-// mode the spendable clock is the remaining time minus MoveOverhead and a
-// fixed 200 ms safety margin; when nothing is spendable both budgets are 0.
+//
+// `movetime_ms` overrides the clock fields and keeps its fixed-limit mapping:
+// soft = hard = round(usable * factor * (1 + 0.30 * complexity)), where
+// usable = max(0, movetime - MoveOverhead), capped at usable.
+//
+// In clock mode the budget:
+// - leaves an adaptive reserve on top of MoveOverhead: 220 ms floor (120 ms
+//   response-latency allowance + 100 ms required own-clock margin), growing as
+//   remaining/24 up to 320 ms for long clocks; remaining at or below the floor
+//   yields {0, 0} for the synchronous emergency path;
+// - splits spendable = remaining - MoveOverhead - reserve across a horizon
+//   (movestogo, else 64 in sudden death or 40 with increment) plus 3/4 of the
+//   increment;
+// - scales by factor * (0.25 + 0.62*complexity + steep high-complexity boost
+//   over 0.69..0.75);
+// - caps a single move with a smooth 50%..80% fraction of spendable over
+//   150..800 ms, and sets hard = min(cap, soft + max(2, soft/4)).
+//
+// Clock-mode searches may keep completed depth-1 root scores when the hard
+// deadline interrupts the first iteration (see SearchLimits).
 TimeBudget compute_time_budget(bool white_to_move, const TimeLimits& limits,
                                const TimeOptions& options = {});
 

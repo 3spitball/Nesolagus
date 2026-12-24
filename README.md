@@ -5,9 +5,11 @@ aims to be a lightweight, handcrafted engine that plays plausible club-level
 chess with human-like move selection, error modeling, and time use (see
 [PLAN.md](PLAN.md)).
 
-**Current version:** Nesolagus 1.0.1. The engine `id name`, `--version`,
-package labels, and release tags all derive from one source,
-[`src/version.hpp`](src/version.hpp).
+**Current version:** Nesolagus 1.0.1 (released). The engine `id name`,
+`--version`, package labels, and release tags all derive from one source,
+[`src/version.hpp`](src/version.hpp). `main` also contains unreleased Phase 2
+adaptive time-management changes; the version stays 1.0.1 until the next
+behavior release.
 
 ## Status
 
@@ -17,8 +19,12 @@ package labels, and release tags all derive from one source,
   embedded opening book, and offline calibration evidence. Presets are frozen.
 - **v1.0.1** is a correctness, tooling, identity, and documentation patch; it
   changes no preset, selection, book, or time-management parameter.
-- **Roadmap:** [PLAN.md](PLAN.md) covers the post-v1.0.0 work: adaptive time
-  management, measurement hardening, behavioral calibration, and v2.0.0.
+- **Phase 2 (unreleased on `main`):** adaptive clock budgets replace the fixed
+  200 ms reserve and 400 ms cap cliff; a clock-mode depth-1 cutoff keeps
+  completed root candidates for selection; fixed limits (`movetime`, depth,
+  nodes, `infinite`) are unchanged. Presets remain frozen.
+- **Roadmap:** [PLAN.md](PLAN.md) covers the post-v1.0.0 work: measurement
+  hardening, behavioral calibration, and v2.0.0.
 
 v1.0.0 strength, style, clock, and held-out human-move results (including
 weak/failed metrics) are in [docs/HUMANLIKENESS.md](docs/HUMANLIKENESS.md).
@@ -139,10 +145,16 @@ captures, and attacks around the enemy king; `Balanced` adds no bias.
 - **Opening book:** `data/book.txt` holds 56 hand-curated weighted lines of
   8–10 plies (332 positions); replies are instant, weighted, seeded, and only
   used for `OwnBook=true` with a computable time budget and unrestricted `go`.
-- **Time use:** clock budgets use the level time factor, pre-search complexity
-  bonus, `MoveOverhead`, and a fixed 200 ms reserve; low clocks tighten the
-  per-move cap and trigger a synchronous zero-budget reply instead of worker
-  wake-up latency. `movetime` is scaled up to `movetime - MoveOverhead`.
+- **Time use:** clock budgets leave an adaptive reserve (220 ms floor growing
+  as `remaining/24` up to 320 ms, on top of `MoveOverhead`), spread the
+  remaining spendable time over a 64-move sudden-death or 40-move
+  increment/`movestogo` horizon, scale by the level time factor and a
+  pre-search complexity curve, and cap a move smoothly from 50% to 80% of
+  spendable time. A clock-mode depth-1 search cut off by the hard deadline
+  keeps its completed root candidates for selection; the synchronous
+  zero-budget emergency reply is reserved for genuinely impossible clocks.
+  `movetime` keeps its fixed mapping
+  (`factor * (1 + 0.30 * complexity)` of `movetime - MoveOverhead`).
 - **Debug logging:** `debug on` emits one `info string decision ...` line before
   `bestmove` for each book or search decision; `debug off` suppresses it.
 - **Not implemented:** null-move pruning, LMR, aspiration windows, pondering,
@@ -167,9 +179,9 @@ CLI flags: `--version`, `--help`.
 ctest --test-dir build --output-on-failure
 ```
 
-On multi-config generators add `-C Release`. CTest builds 9 targets: 78 C++
-unit cases (`test_board` 18, `test_search` 22, `test_select` 13, `test_book` 4,
-`test_uci` 21, plus `perft`) and Python targets `uci_handshake` (stdlib
+On multi-config generators add `-C Release`. CTest builds 9 targets: 86 C++
+unit cases (`test_board` 18, `test_search` 27, `test_select` 15, `test_book` 4,
+`test_uci` 22, plus `perft`) and Python targets `uci_handshake` (stdlib
 subprocess client), `tool_unit_tests` (13 dev-tool unit tests), and
 `differential` (skipped with exit 77 when `python-chess` is absent). See
 [docs/DESIGN.md](docs/DESIGN.md#testing-strategy) for per-target coverage.
@@ -203,15 +215,18 @@ produce the same archive hash; `--no-verify` skips extraction/smoke checks.
 
 - **Calibration (v1.0.0 evidence):** strength was measured against
   limited-strength Stockfish and dev-only anchors, not calibrated FIDE ratings.
-  At `1+0`, level ordering is not fully monotonic and high levels hit the
-  zero-budget fallback path often; sample sizes are small. Held-out human-move
+  At `1+0`, level ordering was not fully monotonic and high levels hit the
+  zero-budget fallback path often; sample sizes were small. Held-out human-move
   agreement was below the Stockfish reference at every level, blunder rate
   matched the cohort only at L4–L6 overall, and endgame/clock-pressure evidence
   was small or untested. Full results and caveats:
   [docs/HUMANLIKENESS.md](docs/HUMANLIKENESS.md).
-- **Clock safety trade-off:** the fixed 200 ms margin keeps zero time losses at
-  the cost of shallow zero-budget replies at `1+0` on high levels. Adaptive
-  time management is the first behavioral item in [PLAN.md](PLAN.md).
+- **Clock evidence (Phase 2):** the adaptive allocator's local 560-game `1+0`
+  round-robin had 0 time losses/anomalies, 15/56,977 fallbacks (0.026%, at most
+  6 in a level), worst own-clock margin 247 ms, and rising latency across
+  complexity buckets; local `3+2`/`5+3` increment ladders also ran clean (see
+  [docs/VERIFICATION.md](docs/VERIFICATION.md)). These are single-machine
+  results, and strength/human-likeness have not been re-measured since v1.0.0.
 - **Root scoring cost:** exact open-window root scoring costs ~6× the nodes/time
   of PVS root bounds at startpos depth 6, deliberately, to keep candidate
   diagnostics exact.

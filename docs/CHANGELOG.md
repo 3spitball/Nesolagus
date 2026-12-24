@@ -4,6 +4,57 @@ All notable changes to Nesolagus are recorded here. Release versions come from
 `src/version.hpp`; historical verification logs and archive hashes are in
 [VERIFICATION.md](VERIFICATION.md).
 
+## Unreleased — Phase 2 adaptive time management (after v1.0.1)
+
+Behavioral clock work on `main`; `src/version.hpp` remains `1.0.1` until the
+next release. Presets, style profiles, opening book, search/eval, and
+selection parameters are unchanged.
+
+### Changed
+
+- Adaptive clock budgets (`src/time.*`): replaced the fixed 200 ms reserve and
+  the 400 ms 50%/80% cap cliff with a reserve of
+  `clamp(remaining/24, 220, 320)` on top of `MoveOverhead`; spendable time is
+  spread over 64 moves in sudden death or 40 moves with increment (or
+  `movestogo`), plus 3/4 of the increment. Clock mode scales by a pre-search
+  complexity curve (`0.25 + 0.62*c + 2.20 * smoothstep((c - 0.69) / 0.06)`)
+  and caps one move smoothly from 50% to 80% of spendable time over
+  150–800 ms. Hard time is `min(cap, soft + max(2, soft/4))`. Fixed `movetime`
+  keeps its v1 mapping (`factor * (1 + 0.30 * complexity)` of
+  `movetime - MoveOverhead`).
+- Clock partial depth-1 retention (`src/search.*`, `src/uci.cpp`): when a
+  clock-mode hard deadline interrupts depth 1, completed root moves keep their
+  real scores and feed selection normally (`keep_partial_first`). Fixed
+  `movetime`/depth/nodes/infinite searches, external `stop`, and node limits
+  remain all-or-nothing.
+- The synchronous zero-budget emergency path is kept only for clocks at or
+  below `MoveOverhead` plus the 220 ms reserve floor (or sub-floor `movetime`);
+  in clock mode it can retain partial depth-1 candidates too.
+
+### Tests
+
+- Added/updated C++ tests for adaptive allocation, reserve growth/saturation,
+  smooth cap ramp, pre-search complexity curve, extreme/NaN/inf inputs, a
+  latency/margin reserve sweep, simulated `1+0`/`3+2`/`5+3`/`movestogo` clock
+  sequences with injected latency, partial depth-1 retention (clock opt-in,
+  opt-out, node-limit exclusion, completed depth-1), and zero-budget UCI
+  retention. Suite: 86 C++ unit cases, 13 Python tool unit tests.
+
+### Evidence
+
+- Local `v2g` 560-game `1+0` round-robin (20 games/pairing): 0 time
+  losses/anomalies and 0 probability issues; 15/56,977 fallbacks (0.026%; at
+  most 6 in any level; L6–L8 none), down from 4,796/63,725 (7.53%) on the
+  v1.0.1 baseline; worst own-clock margin 247 ms; max response latency 72 ms;
+  latency rose across all five complexity buckets. Local `v2g` `3+2` and `5+3`
+  increment round-robins (56 games each): 0 fallbacks, 0 time losses/anomalies,
+  0 probability issues, worst own-clock margins 742 ms and 997 ms; latency rose
+  across all five buckets at both TCs.
+- Post-cleanup Release binary 56-game `1+0` smoke: 0 fallbacks/anomalies,
+  worst own-clock margin 282 ms, latency rising across all five buckets. Local
+  CTest: Release, Debug, and ASan+UBSan all 9/9.
+- Details and protocols are in [VERIFICATION.md](VERIFICATION.md).
+
 ## v1.0.1 — 2026-12-24
 
 Correctness, tooling, identity, and documentation patch. No level preset,

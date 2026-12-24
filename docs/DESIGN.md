@@ -200,8 +200,9 @@ through an atomic flag; a node limit and hard/soft time budgets are optional.
   diagnostics everywhere, and near mate the null-window probes collapsed scores
   near `kMateScore`. With exact root scores, mate-in-1 reports all 29,999-type
   scores correctly and candidate ordering/shortlists are meaningful. The cost
-  versus a PVS root is real: startpos depth 6 went from 69,133 nodes / 26 ms in
-  Phase 2 to 430,903 nodes / ~168 ms; Italian depth 6 is ~3.06M nodes / ~1.49 s;
+  versus a PVS root is real: startpos depth 6 went from 69,133 nodes / 26 ms
+  with a PVS root to 430,903 nodes / ~168 ms; Italian depth 6 is ~3.06M nodes /
+  ~1.49 s;
   a representative middlegame depth 6 is ~2.49M nodes / ~1.13 s. The roughly 6×
   startpos overhead is accepted for Phase 3 diagnostics and calibration; the
   qsearch stalemate handling below adds roughly 13–14% time versus the pre-fix
@@ -217,10 +218,22 @@ through an atomic flag; a node limit and hard/soft time budgets are optional.
   (ties keep the sorted order). If an iteration is interrupted by `stop` or a
   limit, the partial root scores are discarded and `candidates` remains the
   snapshot from the last completed iteration.
-- **Stop before depth 1:** if no iteration completes (e.g. `go nodes 1`, or
-  `stop` immediately), `candidates` and `iteration_scores` are empty and
-  `best_move` is the legal root fallback (the first root move, or the TT move
-  if it was moved to the front). UCI selection treats this as `fallback=1`.
+- **Clock partial depth-1 retention:** when `SearchLimits::keep_partial_first`
+  is true (UCI sets it only for clock-mode searches, not `movetime`) and the
+  hard time deadline interrupts the depth-1 root loop after at least one root
+  move finished, those completed root moves are kept with their real scores,
+  sorted stable-descending, and reported as `candidates` (`depth = 1`,
+  `shallow_depth = 1`, `shallow_score == score`, `best_move = candidates[0]`,
+  `score = candidates[0].score`, and one iteration score). The partial block
+  does not emit an `info` depth line; only fully completed iterations do.
+  Fixed depth/nodes/movetime/infinite searches, external `stop`, and node
+  limits never retain partial depth-1 scores.
+- **Stop before depth 1:** if no iteration completes and no partial clock
+  depth-1 candidates were retained (e.g. `go nodes 1`, immediate `stop`, or a
+  clock deadline before any root move finished), `candidates` and
+  `iteration_scores` are empty and `best_move` is the legal root fallback (the
+  first root move, or the TT move if it was moved to the front). UCI selection
+  treats this as `fallback=1`.
 - **Negamax/PVS:** alpha-beta with null-window probes for non-first legal
   moves and a full-window re-search when a probe lands between alpha and beta.
   Scores are centipawns from the side to move.
@@ -271,9 +284,13 @@ through an atomic flag; a node limit and hard/soft time budgets are optional.
   add `depth * depth` to history, capped at 650000.
 - **Limits/stop:** cooperative stop is checked at every node. The node limit
   stops before incrementing past the limit. The hard deadline is checked every
-  64 nodes. The soft budget is checked between completed iterations (after the
-  first) and prevents starting a new one. When the search unwinds after a stop,
-  the best move from the last completed iteration is returned. `go` with no
+  64 nodes and sets `deadline_stop_` only when the time deadline itself fired
+  (distinct from external `stop` and node limits, so only a clock cutoff can
+  trigger partial depth-1 retention). The soft budget is checked between
+  completed iterations (after the first) and prevents starting a new one. When
+  the search unwinds after a stop, the best move from the last completed
+  iteration is returned (or retained partial candidates in the clock depth-1
+  case above). `go` with no
   explicit limit stops at default depth 6. `go infinite` dominates every other
   limit: `Searcher` ignores depth, disables the node limit and hard/soft time
   limits, searches up to the internal 64-ply cap, and if not already stopped
@@ -567,8 +584,7 @@ running search); `-1` means no limit. UCI parses non-negative times (clamped
 to 24 h) and `movestogo` (1..1000; 0 is ignored), ignoring malformed/negative
 tokens.
 
-Let `scale = factor * (1 + 0.30 * complexity)` and `overhead =
-max(0, MoveOverhead)`. Scaling and arithmetic are overflow-safe:
+Let `overhead = max(0, MoveOverhead)`. Scaling and arithmetic are overflow-safe:
 
 - `clamp01(value)` maps nonpositive values and NaN to 0 and values above 1 to
   1. Complexity is clamped this way (NaN complexity → 0); nonpositive or NaN
@@ -578,51 +594,71 @@ max(0, MoveOverhead)`. Scaling and arithmetic are overflow-safe:
   nonpositive/NaN `scale`, computes in `double`, returns 0 for
   nonpositive/NaN products, and clamps to `cap` before casting to `long long`
   (so huge or infinite doubles never invoke undefined behavior). Normal
-  rounding remains `floor(round(value * scale + 0.5))` clamped to `cap`.
-- `mul_div_floor(a, num, den)` computes `floor(a * num / den)` for
-  nonnegative `a` and `num <= den` as `(a / den) * num + ((a % den) * num) /
-  den`, avoiding product overflow; `sat_add`/`sat_mul` saturate at
-  `LLONG_MAX` for `base` and `hard` computations.
-- `movetime` overrides clock fields: `usable = max(0, movetime - overhead)`;
-  `soft = hard = scale_ms(usable, scale, usable)`. `movetime` is not subject
-  to the clock-mode safety margin or 50% low-clock cap below.
-- With only clocks: `remaining` is the side-to-move's clock; if absent
+  rounding is `floor(value * scale + 0.5)` clamped to `cap`.
+- `mul_div_floor(a, num, den)` computes `floor(a * num / den)` for nonnegative
+  `a` and `num <= den` as `(a / den) * num + ((a % den) * num) / den`, avoiding
+  product overflow; `sat_add` saturates at `LLONG_MAX` for `base` and `hard`
+  computations.
+- **Fixed `movetime`:** overrides clock fields.
+  `usable = max(0, movetime - overhead)` and
+  `soft = hard = scale_ms(usable, factor * (1 + 0.30 * complexity), usable)`
+  (capped at `usable`). This mapping is unchanged from v1 and is not subject to
+  the clock reserve, horizon, or clock complexity curve.
+- **Clock reserve:** `remaining` is the side-to-move's clock; if absent
   (opponent-only clock or no clock fields) the result is `{-1, -1}`.
-  `usable = max(0, remaining - overhead)` and
-  `spendable = max(0, usable - 200)`; the fixed 200 ms safety margin is kept
-  in reserve on top of `MoveOverhead`. If `spendable == 0`, both budgets are 0.
-- `moves_left = movestogo > 0 ? movestogo : 30`;
-  `base = sat_add(spendable / moves_left, mul_div_floor(increment, 3, 4))`;
-  `cap = max(1, mul_div_floor(spendable, 4, 5))` normally, but
-  `cap = max(1, spendable / 2)` when `spendable <= 400 ms`.
-- `soft = max(1, min(scale_ms(base, scale, cap), cap))`;
-  `hard = max(soft, min(cap, max(sat_mul(soft, 2), sat_add(soft, 20))))`.
+  `reserve = clamp(remaining / 24, 220, 320)` (integer division) and
+  `usable = max(0, remaining - overhead)`; `spendable = max(0, usable - reserve)`.
+  The 220 ms floor is empirically justified: local 4-game-concurrent `1+0`
+  runs measured up to ~112 ms non-search response latency (a 178 ms log latency
+  around a 66 ms search). The floor reserves 120 ms for scheduling/pipe latency
+  plus the 100 ms Phase 2 minimum own-clock margin. Reserve grows gently above
+  ~5.3 s and saturates at 320 ms. If `spendable == 0` (including remaining at
+  or below `overhead + 220 ms`), both budgets are 0 and UCI uses the synchronous
+  emergency path.
+- **Clock horizon and base:** `increment = max(0, side increment)`;
+  `moves_left = movestogo > 0 ? movestogo : (increment > 0 ? 40 : 64)`;
+  `base = sat_add(spendable / moves_left, mul_div_floor(increment, 3, 4))`.
+  Sudden death uses 64 moves so a typical 50–60 move game does not slide into
+  the reserve floor; increment time controls use 40 because the increment term
+  supplies most of the budget.
+- **Clock complexity curve:** let
+  `smoothstep(t) = t*t*(3 - 2*t)`,
+  `high = smoothstep(clamp01((complexity - 0.69) / 0.06))`, and
+  `scale = factor * (0.25 + 0.62*complexity + 2.20*high)`. The curve allocates
+  0.25·factor at complexity 0, 0.405 at 0.25, 0.622 at 0.60, 0.6685 at 0.675,
+  then rises steeply to 2.915 at 0.75 and 3.07 at 1.0; its mean over the `1+0`
+  decisions is ~0.92. Quiet positions spend short depth-1 searches; tactical
+  and high-branching positions receive the extra time. This replaced the v1
+  flat 0.30 multiplier.
+- **Smooth single-move cap:**
+  `cap = max(1, min(spendable, scale_ms(spendable, fraction, spendable)))`
+  where `t = clamp01((spendable - 150) / 650)` and
+  `fraction = 0.50 + 0.30 * t*t*(3 - 2*t)`. The cap rises smoothly from 50% of
+  spendable at ≤150 ms to 80% at ≥800 ms, removing the old 400 ms cliff.
+- **Soft and hard targets:**
+  `soft = max(1, min(scale_ms(base, scale, cap), cap))`;
+  `hard = max(soft, min(cap, sat_add(soft, max(2, soft / 4))))`.
+  `hard` never exceeds `spendable`, so
+  `remaining - hard >= overhead + reserve >= 220 ms`. With `overhead = 30 ms`,
+  the reserve floor covers up to 120 ms measured response latency and still
+  leaves the 100 ms minimum own-clock margin. Zero-budget clocks are reserved
+  for genuinely impossible clocks, not routine high-level `1+0` play.
 
-Therefore `hard` never exceeds `remaining - overhead - 200` and leaves at
-least 20% of spendable time normally, or 50% when spendable is ≤ 400 ms, plus
-the full overhead and 200 ms safety margin. Extreme inputs
-(near-`LLONG_MAX` clocks/increments, infinite/NaN factors or complexity) are
-covered by unit tests. The 50% low-clock tightening was added after a L6
-self-play game at `tc=2+0.05` was lost on time: early moves spent 0.19–0.25 s
-out of a 2 s clock and the low-clock equilibrium left only ~40–45 ms cushion
-against `MoveOverhead` 30 ms plus OS/pipe jitter. With the 50% cap alone the
-post-audit 60-game matrix had no time losses, but when cutechess-cli matches
-were scaled up, `1+0` games still flagged: old failed runs had own-clock
-margins of −52, −1 and −2 ms with response latencies up to 103 ms under load.
-A fixed 200 ms safety margin was therefore added on top of `MoveOverhead`.
-The clean post-fix `1+0` calibration matrix (688 games across 44 tasks, engine
-max response latency 102 ms) had 0 anomalies and 0 time losses; engine
-own-clock margins were positive in every game, worst 221 ms (available 238 ms,
-latency 17 ms), and the Material/Random anchors never fell below 677/981 ms.
-The margin is intentionally conservative: at `1+0` a low clock buys shallower
-searches and more zero-budget depth-1 replies, which is documented as a
-clock-control/strength trade-off in `docs/HUMANLIKENESS.md`.
+The adaptive budget replaced the v1 fixed 200 ms reserve and 50%/80% cap cliff
+at 400 ms spendable, which drove high levels to zero spendable time and caused
+7.53% fallbacks (4,796/63,725 decisions) in the 560-game `1+0` baseline
+round-robin. In the chosen `v2g` design, an interrupted clock-mode depth-1
+search keeps its completed root candidates (above), so even a zero-budget
+search usually still feeds real candidates to selection instead of recording a
+fallback. The 560-game `1+0` matrix, increment ladders, and unit tests are
+recorded in [VERIFICATION.md](VERIFICATION.md); strength and human-likeness
+were not re-measured in Phase 2.
 
 `compute_time_pressure(white_to_move, limits)` uses the same `usable` time
 (movetime or side clock minus overhead, clamped ≥ 0) and returns 0 without a
-clock, otherwise `clamp01(1 - usable / 2000)`. The safety margin does not
-enter pressure; a clock at 230 ms with 30 ms overhead reads pressure 0.90
-while its spendable budget is zero.
+clock, otherwise `clamp01(1 - usable / 2000)`. The clock reserve does not enter
+pressure; a clock at 230 ms with 30 ms overhead reads pressure 0.90 while its
+spendable budget is zero.
 
 ## UCI Session (`src/uci.*`)
 
@@ -678,8 +714,11 @@ mutex-protected `send()` because `go` runs `Searcher` on a `std::thread` worker.
   `bestmove` is sent immediately, so no pre-search complexity or time budget is
   computed. On a book miss (or gate failure), if `has_clock_budget` it computes
   pre-search complexity, calls `compute_time_budget` with the level's time
-  factor, sets `limits.soft/hard` from the returned budget, and computes
-  `compute_time_pressure` when a budget is present. Then, when not `infinite`
+  factor, sets `limits.soft/hard` from the returned budget and
+  `limits.keep_partial_first = (movetime < 0 && hard_ms >= 0)` (clock mode
+  only; fixed `movetime`/depth/nodes/infinite keep the all-or-nothing
+  contract), and computes `compute_time_pressure` when a budget is present.
+  Then, when not `infinite`
   and a real limit exists (`depth > 0 || nodes > 0 || soft >= 0 || hard >= 0`),
   the level depth cap applies:
   `limits.depth = limits.depth > 0 ? min(limits.depth, preset.max_depth) :
@@ -707,11 +746,14 @@ mutex-protected `send()` because `go` runs `Searcher` on a `std::thread` worker.
   `readyok` immediately, including during search.
 - **Zero-budget fast path:** when a non-infinite `go` has
   `soft_ms == 0 && hard_ms == 0` (the clock is at or below `MoveOverhead` plus
-  the 200 ms safety margin), `handle_go` runs the same search/selection/output
-  sequence synchronously on the main thread instead of starting a worker.
-  This removes worker wake-up latency from the emergency reply while still
-  stopping inside search after at most 64 nodes and emitting one legal
-  `bestmove`. All other searches use the worker as described above.
+  the 220 ms reserve floor, or a sub-floor `movetime`), `handle_go` runs the
+  same search/selection/output sequence synchronously on the main thread
+  instead of starting a worker. This removes worker wake-up latency from the
+  emergency reply while still stopping inside search after at most 64 nodes and
+  emitting one legal `bestmove`. In clock mode the hard-deadline cutoff can
+  retain completed partial depth-1 candidates (above), so selection normally
+  runs on real candidates rather than logging `fallback=1`. All other searches
+  use the worker as described above.
 - **`info` output:** each completed iteration calls back with UCI `info depth D
   seldepth S score cp X|mate N nodes N nps N time MS pv ...`; `mate` is signed
   as in `mate_distance_moves()`. `nps = nodes * 1000 / max(1, time_ms)`. Only
@@ -746,10 +788,10 @@ tests/
   test_framework.hpp / test_main.cpp
   test_board.cpp            # 18 cases
   perft.cpp / perft_positions.hpp
-  test_search.cpp           # 22 cases
-  test_select.cpp           # 13 cases (includes frozen v1 preset table guard)
+  test_search.cpp           # 27 cases
+  test_select.cpp           # 15 cases (includes frozen v1 preset table guard)
   test_book.cpp             # 4 cases
-  test_uci.cpp              # 21 cases
+  test_uci.cpp              # 22 cases
   uci_client.py             # scripted end-to-end UCI client + version identity check
   test_tools.py             # 13 Python dev-tool/packager unit tests
 tools/                      # dev-only helpers, not shipped
@@ -778,7 +820,7 @@ tools/                      # dev-only helpers, not shipped
 - **Perft:** standard CPW positions; `perft` makes pseudo-legal moves and skips
   those leaving the mover in check (castling is pre-validated), then verifies
   the board is restored (FEN, key, ply, consistency).
-- **Search tests (`test_search`, 22 tests):** evaluation symmetry/breakdown,
+- **Search tests (`test_search`, 27 tests):** evaluation symmetry/breakdown,
   material/passed-pawn terms, mate in 1/2/3, terminal and draw rules inside
   search, free-piece capture, depth/node limits, `searchmoves`, exact root
   candidates/iteration history, exact scores in mate positions, qsearch
@@ -786,26 +828,32 @@ tools/                      # dev-only helpers, not shipped
   `halfmove_clock >= 80`, qsearch repetition draw at `halfmove_clock >= 4`,
   node-limit snapshot behavior, stop during infinite search, `go infinite`
   dominating depth/nodes/time in `Searcher`, hard deadline, TT resize,
-  time-budget allocation and extreme/NaN/inf inputs.
-- **Selection tests (`test_select`, 13 tests):** SplitMix64 reproducibility/
+  adaptive time-budget allocation and extreme/NaN/inf inputs, a reserve sweep
+  covering measured latency and the 100 ms margin across clock/increment/factor/
+  complexity values, partial depth-1 retention on clock deadlines, its opt-out
+  and node-limit exclusion, and full candidates after a completed depth-1
+  search with generous hard time.
+- **Selection tests (`test_select`, 15 tests):** SplitMix64 reproducibility/
   range and Gaussian bounds, level preset validity and strict monotonicity,
-  frozen v1 preset table guard, time budget options/pressure plus the 200 ms
-  safety margin, zero budget at
-  the 230 ms floor (including with a complexity bonus), low-clock 50% cap and
-  630/631 ms spendable boundary cases, pre/post-search complexity behavior,
-  style bias consistency across styles and shared pre-move evaluation
-  equivalence, deterministic candidate-only selection, style bias flowing into
-  perceived scores, temptation mistake-channel flags/bounds/probability and
-  shallow bonus, mate-lock cleanliness, legal search fallback with probability
-  1.0, book decision probability 1.0, real search-feeds-selection/truncated-
-  search fallback, and decision-log fields/flags/probability normalization.
+  frozen v1 preset table guard, adaptive time-budget options/pressure and the
+  220 ms reserve floor (including with a complexity bonus), adaptive reserve
+  growth/saturation, smooth 50%–80% cap ramp, pre-search complexity curve
+  values, extreme/NaN/inf factors, simulated `1+0`/`3+2`/`5+3`/`movestogo`
+  clock sequences with injected latency asserting budgets never exceed
+  spendable time, pre/post-search complexity behavior, style bias consistency
+  across styles and shared pre-move evaluation equivalence, deterministic
+  candidate-only selection, style bias flowing into perceived scores,
+  temptation mistake-channel flags/bounds/probability and shallow bonus,
+  mate-lock cleanliness, legal search fallback with probability 1.0, book
+  decision probability 1.0, real search-feeds-selection/truncated-search
+  fallback, and decision-log fields/flags/probability normalization.
 - **Book tests (`test_book`, 4 tests):** embedded data validation (line count
   30–80, plies 8–10, weights 1–50, uniqueness, legality, no strict-prefix
   lines, first-move weights/order/shares), branch weight aggregation,
   transpositions, legal leaves/out-of-book, direct stored-entry choice for a
   custom loaded book, weighted choice reproducibility and distribution, parser
   comments/malformed rejection/atomic replacement.
-- **UCI unit tests (`test_uci`, 21 tests):** Phase 0–2 handshake, option
+- **UCI unit tests (`test_uci`, 22 tests):** Phase 0–2 handshake, option
   validation, position/ucinewgame, async `go` modes, `searchmoves`/mate info,
   `go infinite` + `isready` + `stop`, infinite dominance over co-specified
   limits, blocking-output finish-race next-`go` acceptance, pipelined `stop`
@@ -814,10 +862,11 @@ tools/                      # dev-only helpers, not shipped
   debug off/unknown modes, instant weighted book replies, in-book and
   out-of-book behavior, book skipping for restricted `go`/opponent-only clocks,
   single-candidate book/fallback probability 1.0, level preset depth caps vs
-  plain `go`, tiny clocks and nodes=1 fallback, and `movestogo` with tiny
-  clocks. Tests wait for the worker before reading/replacing output, or send
-  `stop`/`quit` then wait. The handshake test also asserts `id name` uses the
-  current `version.hpp` identity.
+  plain `go`, tiny clocks and nodes=1 fallback, `movestogo` with tiny clocks,
+  and zero-budget clock partial depth-1 retention (`fallback=0`, partial
+  candidate list, no partial `info depth`). Tests wait for the worker before
+  reading/replacing output, or send `stop`/`quit` then wait. The handshake test
+  also asserts `id name` uses the current `version.hpp` identity.
 - **Tool unit tests (CTest `tool_unit_tests`, 13 tests):** Python unit tests for
   the dev-only tooling: decision parsing/validation, match issue counting,
   policy-metric tie breaking, PGN move numbering from FEN, paired blunder

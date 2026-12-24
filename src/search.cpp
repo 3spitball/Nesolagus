@@ -89,6 +89,7 @@ bool Searcher::check_stop() {
   if (has_deadline_ && (nodes_ & 63u) == 0) {
     if (std::chrono::steady_clock::now() >= deadline_) {
       stopped_ = true;
+      deadline_stop_ = true;
       return true;
     }
   }
@@ -421,6 +422,7 @@ SearchResult Searcher::search(
   nodes_ = 0;
   seldepth_ = 0;
   stopped_ = false;
+  deadline_stop_ = false;
   infinite_ = limits.infinite;
   node_limit_ = limits.infinite ? 0 : limits.nodes;
   has_deadline_ = !limits.infinite && limits.hard_time_ms >= 0;
@@ -497,6 +499,7 @@ SearchResult Searcher::search(
     int iteration_score = -kInfinity;
     std::vector<Move> iteration_pv;
 
+    std::size_t completed_roots = 0;
     for (std::size_t i = 0; i < root.size(); ++i) {
       const Move move = root[i].move;
       board.make_move(move);
@@ -507,6 +510,7 @@ SearchResult Searcher::search(
       const int score = -negamax(board, depth - 1, -kInfinity, kInfinity, 1);
       board.unmake_move(move);
       if (stopped_) break;
+      completed_roots = i + 1;
       root[i].score = score;
       if (depth <= 2) {
         root[i].shallow_score = score;
@@ -525,7 +529,43 @@ SearchResult Searcher::search(
       }
     }
 
-    if (stopped_) break;
+    if (stopped_) {
+      // In clock mode a long depth-1 search can be interrupted mid-iteration.
+      // Keep the root moves that were fully scored (with real search scores)
+      // rather than discarding the whole iteration and falling back. Fixed
+      // depth/nodes/movetime searches keep the old all-or-nothing contract.
+      if (depth == 1 && limits.keep_partial_first && deadline_stop_ &&
+          completed_roots > 0) {
+        const std::size_t count = completed_roots;
+        std::stable_sort(root.begin(), root.begin() + count,
+                         [](const RootMove& a, const RootMove& b) {
+                           return a.score > b.score;
+                         });
+        last_completed_depth = 1;
+        result.best_move = root[0].move;
+        result.score = root[0].score;
+        result.depth = 1;
+        result.seldepth = seldepth_;
+        result.nodes = nodes_;
+        result.time_ms = elapsed_since(start_);
+        result.pv = {root[0].move};
+        result.iteration_scores.push_back(root[0].score);
+        result.candidates.clear();
+        result.candidates.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+          const RootMove& rm = root[i];
+          RootCandidate candidate;
+          candidate.move = rm.move;
+          candidate.score = rm.score;
+          candidate.shallow_score =
+              rm.shallow_depth > 0 ? rm.shallow_score : rm.score;
+          candidate.shallow_depth = rm.shallow_depth;
+          candidate.depth = 1;
+          result.candidates.push_back(candidate);
+        }
+      }
+      break;
+    }
 
     last_completed_depth = depth;
     result.best_move = root[static_cast<std::size_t>(iteration_best)].move;

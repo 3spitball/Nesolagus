@@ -32,6 +32,7 @@ struct SearchLimits {
   uint64_t nodes = 0;           // node limit, 0 = none
   long long soft_time_ms = -1;  // stop starting new iterations; -1 = none
   long long hard_time_ms = -1;  // hard deadline; -1 = none
+  bool keep_partial_first = false; // keep completed depth-1 roots on a time cutoff
   bool infinite = false;        // no time limits; search until stop
   std::vector<Move> search_moves;  // non-empty = restrict to these root moves
 };
@@ -66,8 +67,9 @@ struct SearchResult {
   std::vector<Move> pv;
   bool stopped = false;
   // All legal root moves (after `searchmoves` filtering), sorted by deep
-  // score descending from the last completed iteration. Empty if the search
-  // stopped before depth 1 completed.
+  // score descending from the last completed iteration. In clock mode an
+  // interrupted depth-1 iteration keeps the root moves it completed. Empty if
+  // the search stopped before any root move was scored.
   std::vector<RootCandidate> candidates;
   // Best root score of each completed iteration (depth 1, 2, ...).
   std::vector<int> iteration_scores;
@@ -148,6 +150,7 @@ class Searcher {
   std::chrono::steady_clock::time_point start_;
   std::chrono::steady_clock::time_point deadline_;
   bool has_deadline_ = false;
+  bool deadline_stop_ = false;
   uint64_t node_limit_ = 0;
   uint64_t nodes_ = 0;
   int seldepth_ = 0;

@@ -77,6 +77,70 @@ unchanged.
   This verification entry is a post-tag docs-only commit; tag `v1.0.1`
   remains at `cf99d88` and release assets are those built by its tag run.
 
+## Phase 2 — adaptive time management (unreleased, after v1.0.1)
+
+Behavioral clock work on `main`; `src/version.hpp` remains `1.0.1` until the
+next release. No preset, selection, opening-book, or evaluation parameter
+changed. Architecture and formulas are in [DESIGN.md](DESIGN.md).
+
+- **Design (`v2g`):** clock reserve `clamp(remaining/24, 220, 320)` plus
+  `MoveOverhead`; spendable time split over a 64-move sudden-death or 40-move
+  increment horizon (or `movestogo`) plus 3/4 of the increment; pre-search
+  complexity multiplier `0.25 + 0.62*c + 2.20*smoothstep((c - 0.69)/0.06)`;
+  smooth 50%→80% cap over 150–800 ms spendable; hard =
+  `min(cap, soft + max(2, soft/4))`. Clock-mode depth-1 partial retention
+  feeds completed root candidates to selection; fixed
+  `movetime`/depth/nodes/`infinite`, external `stop`, and the synchronous
+  zero-budget path for clocks inside the reserve floor remain unchanged in
+  contract.
+- **Baseline (v1.0.1 source, 560-game `1+0` round-robin, 20 games/pairing):**
+  0 anomalies/time losses and 0 probability issues, but 4,796/63,725 fallbacks
+  (7.53%): L1 58/6,500, L2 139/8,451, L3 401/8,509, L4 511/8,263, L5
+  870/8,645, L6 787/8,108, L7 991/7,721, L8 1,039/7,528.
+- **Candidate `v2g` (pre-cleanup binary, same 560-game `1+0` protocol):** 0
+  anomalies/time losses and 0 probability issues; 15/56,977 fallbacks
+  (0.026%): L1 2/5,657, L2 6/6,599, L3 4/7,246, L4 2/7,538, L5 1/7,606, L6–L8
+  0/7,941, 0/7,730, 0/6,660. All 15 fallbacks occurred at complexity 0.000 and
+  clocks of 416–986 ms (no depth-1 root move completed); none were on the
+  zero-budget path. Worst own-clock margin 247 ms (available 251, latency 4);
+  move latency median 5 ms, p90 17 ms, max 72 ms (n=57,672 all bestmoves;
+  non-book decisions n=51,400, median 6, p90 18, max 72). 32 `tdebug soft=0`
+  zero-budget rows, none of which fell back. Latency by complexity bucket
+  (non-book decisions, n / mean ms): `[0.0,0.2)` 1,231/3.32, `[0.2,0.4)`
+  9,814/3.69, `[0.4,0.6)` 24,607/6.61, `[0.6,0.8)` 15,232/13.67, `[0.8,1.0]`
+  516/15.83 — strictly rising with n≥516.
+- **Candidate `v2g` 56-game `1+0` smoke (2 games/pairing):** 0
+  anomalies/time losses, 0 probability issues, 0/5,760 fallbacks; worst
+  own-clock margin 363 ms (available 369, latency 6); move latency median
+  5 ms, p90 16 ms, max 53 ms (n=5,838); zero-budget `tdebug` rows 0; latency
+  by bucket (non-book decisions): 141/2.30, 1,073/2.84, 2,515/5.91,
+  1,411/14.35, 64/15.84 — strictly rising with n≥64.
+- **Candidate `v2g` increment ladders (same copied pre-cleanup binary, 56 games
+  each, 2 games/pairing, concurrency 2):**
+  - `3+2`: 0 anomalies/time losses, 0 probability issues, 0/5,161 fallbacks,
+    0 zero-budget `tdebug` rows; worst own-clock margin 742 ms (available
+    2,793, latency 2,051). Latency by bucket (non-book decisions, n / mean
+    ms): 88/135.59, 610/373.06, 2,120/623.58, 1,624/1,546.60, 159/2,280.74 —
+    strictly rising with n≥88.
+  - `5+3`: 0 anomalies/time losses, 0 probability issues, 0/4,971 fallbacks,
+    0 zero-budget `tdebug` rows; worst own-clock margin 997 ms (available
+    4,000, latency 3,003). Latency by bucket: 81/404.33, 568/460.06,
+    2,132/1,010.77, 1,496/2,279.30, 135/3,490.88 — strictly rising with n≥81.
+- **Post-cleanup verification:** after removing dead first-deadline fields and
+  the `tdebug` diagnostic (behavior-neutral), the Release binary was rebuilt
+  and a 56-game `1+0` smoke (concurrency 4) gave 0 anomalies/time losses, 0
+  probability issues, 0/5,941 fallbacks; worst own-clock margin 282 ms
+  (available 285, latency 3); move latency median 5 ms, p90 18 ms, max 54 ms
+  (n=6,018); non-book latency n=5,381, median 5, p90 20, max 54; latency by
+  bucket: 117/2.41, 1,045/2.91, 2,583/6.02, 1,577/13.94, 59/19.05 — strictly
+  rising with n≥59.
+- **Local CTest (LLVM-MinGW clang++ 23.1.6 + Ninja, post-cleanup source):**
+  Release 9/9 in 5.24 s, Debug 9/9 in 21.45 s, RelWithDebInfo ASan+UBSan 9/9 in
+  13.57 s. Suite: 86 C++ unit cases (`test_board` 18, `test_search` 27,
+  `test_select` 15, `test_book` 4, `test_uci` 22, plus `perft`), 13 Python
+  dev-tool cases (`tool_unit_tests`), `uci_handshake`, and `differential`
+  (Python 3.7.9 / python-chess 1.10.0).
+
 ## v1.0.0 and earlier (historical record)
 
 ### Recorded Local Verification

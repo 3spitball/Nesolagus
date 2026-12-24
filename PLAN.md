@@ -3,6 +3,10 @@
 > **Status:** draft for planning. This supersedes the original v1 plan, which is
 > preserved in git history (tag `v1.0.0`, commit `9294130`). This document is a
 > roadmap; it does not itself change engine behavior.
+>
+> **Progress (2026-12-24):** Phases 0–1 shipped as `v1.0.1`. Phase 2
+> (adaptive time management) is implemented on `main` and locally verified
+> (unreleased; evidence in `docs/VERIFICATION.md`). Phases 3–5 remain.
 
 ## 1. Purpose and Constraints
 
@@ -122,7 +126,7 @@ Branch `main` is at `976760e` with 18 modified files and two untracked files
   3.7.9 / `python-chess` 1.10.0), 0 failures. No preset, selection, or
   time-management parameter changed.
 
-### 2.4 Test inventory (current working tree)
+### 2.4 Test inventory (after Phase 0)
 
 - CTest targets (9): `test_board` (18 cases), `perft`, `test_search` (22),
   `test_select` (12), `test_book` (4), `test_uci` (21), `uci_handshake`
@@ -130,6 +134,8 @@ Branch `main` is at `976760e` with 18 modified files and two untracked files
   `differential` (`python-chess`; exit 77 skip when unavailable).
 - 77 C++ unit cases + 10 Python tool cases; CI runs the same suite on four
   jobs (Linux GCC/Clang Release, Windows MSVC Release, Linux ASan+UBSan).
+  (Phase 2 later raised the C++ suite to 86 cases; see
+  [docs/VERIFICATION.md](docs/VERIFICATION.md).)
 
 ---
 
@@ -249,7 +255,7 @@ work.
 `VERIFICATION.md`; no hardcoded version outside the single source; tests and CI
 green.
 
-### Phase 2 — Time-management redesign (≈ 3–5 days)
+### Phase 2 — Time-management redesign (≈ 3–5 days) — implemented (unreleased)
 
 **Objective:** keep the zero-time-loss guarantee without the `1+0` zero-budget
 collapse.
@@ -283,6 +289,16 @@ matrix (≥ 400 games at `1+0` now, ≥ 1,000 including increment TCs in Phase 5
 minimum own-clock margin ≥ 100 ms; latency-by-complexity rises across buckets
 with n ≥ 20; all unit tests pass. This is a behavior change; strength and
 human-likeness are re-measured in Phases 4–5.
+
+**Local outcome (2026-12-24):** the exit gates passed on local `v2g` evidence:
+0 time losses/anomalies across 560 `1+0` games and two 56-game increment
+ladders (`3+2`, `5+3`); 0 fallbacks in the increment ladders; 15/56,977
+(0.026%, worst level 0.091%) fallbacks at `1+0` versus the 7.53% baseline;
+minimum own-clock margins 247 ms (`1+0`), 742 ms (`3+2`), 997 ms (`5+3`);
+mean latency rising across all five complexity buckets with n ≥ 59 per bucket;
+86 C++ + 13 Python cases passing. Details are in
+[docs/VERIFICATION.md](docs/VERIFICATION.md). Strength/human-likeness remain
+deferred to Phases 4–5.
 
 ### Phase 3 — Measurement infrastructure and protocol hardening (≈ 2–4 days)
 

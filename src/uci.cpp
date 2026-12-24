@@ -352,6 +352,8 @@ void Uci::handle_go(const std::vector<std::string>& tokens) {
         compute_time_budget(white_to_move, time, time_options);
     limits.soft_time_ms = budget.soft_ms;
     limits.hard_time_ms = budget.hard_ms;
+    limits.keep_partial_first =
+        time.movetime_ms < 0 && budget.hard_ms >= 0;
     if (budget.soft_ms >= 0 || budget.hard_ms >= 0) {
       pressure = compute_time_pressure(white_to_move, time);
     }

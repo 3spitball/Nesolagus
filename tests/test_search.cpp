@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -442,14 +443,17 @@ TEST(time_budget_allocation) {
   limits.binc_ms = 100;
   limits.movestogo = 0;
   TimeBudget white = compute_time_budget(true, limits);
-  // Spendable = 1000 - 30 overhead - 200 safety = 770; 770 / 30 = 25.
-  CHECK_EQ(white.soft_ms, 25);
-  CHECK_EQ(white.hard_ms, 50);
+  // reserve = clamp(1000/24, 220, 320) = 220; spendable = 970 - 220 = 750;
+  // base = 750/64 = 11; soft = round(11 * 0.25) = 3; hard = 3 + 2 = 5.
+  CHECK_EQ(white.soft_ms, 3);
+  CHECK_EQ(white.hard_ms, 5);
 
-  // Black uses btime/binc: spendable 1770 / 30 = 59, increment 75 -> 134.
+  // Black uses a 40-move horizon (increment present) and 3/4 of binc:
+  // reserve 220, spendable 1750, base = 1750/40 + 75 = 118,
+  // soft = round(118 * 0.25) = 30, hard = 30 + max(2, 7) = 39.
   TimeBudget black = compute_time_budget(false, limits);
-  CHECK_EQ(black.soft_ms, 134);
-  CHECK_EQ(black.hard_ms, 268);
+  CHECK_EQ(black.soft_ms, 30);
+  CHECK_EQ(black.hard_ms, 39);
 
   TimeLimits movetime;
   movetime.move_overhead_ms = 30;
@@ -474,8 +478,10 @@ TEST(time_budget_allocation) {
   last_move.wtime_ms = 1000;
   last_move.movestogo = 1;
   TimeBudget one = compute_time_budget(true, last_move);
-  CHECK_EQ(one.soft_ms, 616);  // 80% cap of spendable 770
-  CHECK_EQ(one.hard_ms, 616);
+  // spendable 750, base 750, soft = round(750 * 0.25) = 188,
+  // hard = 188 + 2 + 47 = 237.
+  CHECK_EQ(one.soft_ms, 188);
+  CHECK_EQ(one.hard_ms, 237);
 }
 
 TEST(time_budget_handles_extreme_inputs_and_nan) {
@@ -487,10 +493,11 @@ TEST(time_budget_handles_extreme_inputs_and_nan) {
   extreme.winc_ms = big;
   extreme.movestogo = 1;
   const TimeBudget bounded = compute_time_budget(true, extreme);
-  const long long spendable = big - 200;  // 0 overhead, 200 ms safety margin
-  const long long cap = (spendable / 5) * 4 + ((spendable % 5) * 4) / 5;
-  CHECK_EQ(bounded.soft_ms, cap);
-  CHECK_EQ(bounded.hard_ms, cap);
+  // The saturated base is scaled by 0.25 and stays within the single-move cap.
+  const long long expected_soft = 1LL << 61;
+  const long long expected_hard = (5LL << 59) + 2;
+  CHECK_EQ(bounded.soft_ms, expected_soft);
+  CHECK_EQ(bounded.hard_ms, expected_hard);
 
   TimeLimits big_movetime;
   big_movetime.move_overhead_ms = 0;
@@ -511,7 +518,9 @@ TEST(time_budget_handles_extreme_inputs_and_nan) {
 
   options.factor = std::numeric_limits<double>::quiet_NaN();
   options.complexity = 0.0;
-  CHECK_EQ(compute_time_budget(true, normal, options).soft_ms, 0);
+  const TimeBudget nan_factor = compute_time_budget(true, normal, options);
+  CHECK_EQ(nan_factor.soft_ms, 0);
+  CHECK_EQ(nan_factor.hard_ms, 0);
 
   options.factor = std::numeric_limits<double>::infinity();
   options.complexity = 1.0;
@@ -519,5 +528,146 @@ TEST(time_budget_handles_extreme_inputs_and_nan) {
   CHECK_EQ(infinite_scale.soft_ms, 70);
   CHECK_EQ(infinite_scale.hard_ms, 70);
 
+  TimeLimits negative_clock;
+  negative_clock.move_overhead_ms = 30;
+  negative_clock.wtime_ms = -5;
+  const TimeBudget no_budget = compute_time_budget(true, negative_clock);
+  CHECK_EQ(no_budget.soft_ms, -1);
+  CHECK_EQ(no_budget.hard_ms, -1);
+
+  TimeLimits tiny_clock;
+  tiny_clock.move_overhead_ms = 50;
+  tiny_clock.wtime_ms = 40;
+  const TimeBudget exhausted = compute_time_budget(true, tiny_clock);
+  CHECK_EQ(exhausted.soft_ms, 0);
+  CHECK_EQ(exhausted.hard_ms, 0);
+
   CHECK_EQ(compute_time_pressure(true, extreme), 0.0);
+}
+
+TEST(time_budget_reserve_sweep_covers_latency_and_margin) {
+  const long long clocks[] = {251,   252,    300,   400,    500,
+                              650,   800,    1000,  1500,   2000,
+                              3000,  5000,   5304,  6000,   10000,
+                              60000, 300000};
+  const long long increments[] = {0, 10, 50, 100, 1000};
+  const double factors[] = {0.45, 0.88, 1.0, 1.25};
+  const double complexities[] = {0.0, 0.35, 0.60, 0.75, 1.0};
+  const long long latencies[] = {0, 5, 20, 60, 112, 120};
+  for (long long clock : clocks) {
+    for (long long increment : increments) {
+      for (double factor : factors) {
+        for (double complexity : complexities) {
+          TimeLimits limits;
+          limits.move_overhead_ms = 30;
+          limits.wtime_ms = clock;
+          limits.btime_ms = clock;
+          limits.winc_ms = increment;
+          limits.binc_ms = increment;
+          TimeOptions options;
+          options.factor = factor;
+          options.complexity = complexity;
+          const TimeBudget budget = compute_time_budget(true, limits, options);
+          const long long reserve =
+              std::max(220LL, std::min(320LL, clock / 24));
+          const long long spendable = clock - 30 - reserve;
+          CHECK(budget.soft_ms >= 1);
+          CHECK(budget.soft_ms <= budget.hard_ms);
+          CHECK(budget.hard_ms <= spendable);
+          for (long long latency : latencies) {
+            CHECK(clock - budget.hard_ms - latency >= 100);
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST(search_keeps_partial_depth_one_candidates_on_clock_deadline) {
+  Board board = make_board(
+      "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/"
+      "R1BQ1RK1 w - - 0 8");
+  MoveList legal;
+  generate_legal_moves(board, legal);
+
+  // A zero hard deadline expires at the first 64-node stop check during
+  // depth 1, after only a few tactical root moves have been scored.
+  SearchLimits limits;
+  limits.soft_time_ms = 0;
+  limits.hard_time_ms = 0;
+  limits.keep_partial_first = true;
+  const SearchResult result = run_search(board, limits);
+
+  CHECK(result.stopped);
+  CHECK_EQ(result.depth, 1);
+  CHECK(!result.candidates.empty());
+  CHECK(result.candidates.size() < static_cast<std::size_t>(legal.count));
+  CHECK(result.candidates[0].move == result.best_move);
+  CHECK_EQ(result.score, result.candidates[0].score);
+  CHECK_EQ(result.iteration_scores.size(), std::size_t{1});
+  CHECK_EQ(result.iteration_scores[0], result.score);
+  for (std::size_t i = 0; i < result.candidates.size(); ++i) {
+    const RootCandidate& candidate = result.candidates[i];
+    CHECK(is_legal_move(board, candidate.move));
+    CHECK_EQ(candidate.depth, 1);
+    CHECK_EQ(candidate.shallow_depth, 1);
+    CHECK_EQ(candidate.shallow_score, candidate.score);
+    if (i > 0) {
+      CHECK(result.candidates[i - 1].score >= candidate.score);
+    }
+  }
+}
+
+TEST(search_discards_partial_depth_one_without_clock_opt_in) {
+  Board board = make_board(
+      "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/"
+      "R1BQ1RK1 w - - 0 8");
+  SearchLimits limits;
+  limits.soft_time_ms = 0;
+  limits.hard_time_ms = 0;
+  limits.keep_partial_first = false;
+  const SearchResult result = run_search(board, limits);
+
+  CHECK(result.stopped);
+  CHECK_EQ(result.depth, 0);
+  CHECK(result.candidates.empty());
+  CHECK(is_legal_move(board, result.best_move));
+}
+
+TEST(search_node_limit_never_keeps_partial_depth_one) {
+  Board board;
+  board.set_startpos();
+  SearchLimits limits;
+  limits.nodes = 1;
+  limits.keep_partial_first = true;
+  const SearchResult result = run_search(board, limits);
+
+  CHECK(result.stopped);
+  CHECK_EQ(result.depth, 0);
+  CHECK(result.candidates.empty());
+  CHECK(is_legal_move(board, result.best_move));
+}
+
+TEST(search_complete_depth_one_keeps_full_candidate_list) {
+  Board board;
+  board.set_startpos();
+  MoveList legal;
+  generate_legal_moves(board, legal);
+  SearchLimits limits;
+  limits.depth = 1;
+  limits.soft_time_ms = 0;
+  limits.hard_time_ms = 500;
+  limits.keep_partial_first = true;
+  const SearchResult result = run_search(board, limits);
+
+  CHECK(!result.stopped);
+  CHECK_EQ(result.depth, 1);
+  CHECK_EQ(result.candidates.size(),
+           static_cast<std::size_t>(legal.count));
+  CHECK_EQ(result.iteration_scores.size(), std::size_t{1});
+  for (const RootCandidate& candidate : result.candidates) {
+    CHECK(is_legal_move(board, candidate.move));
+    CHECK_EQ(candidate.depth, 1);
+  }
+  CHECK(result.candidates[0].move == result.best_move);
 }

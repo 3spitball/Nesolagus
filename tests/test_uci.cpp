@@ -1068,3 +1068,51 @@ TEST(tiny_clock_and_tiny_node_limit_still_return_a_legal_move) {
     CHECK(std::fabs(candidates[0].probability - 1.0) < 1e-9);
   }
 }
+
+TEST(zero_budget_clock_keeps_partial_depth_one_candidates) {
+  const std::string fen =
+      "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/"
+      "R1BQ1RK1 w - - 0 8";
+  Session session;
+  session.send("debug on");
+  session.send("setoption name OwnBook value false");
+  session.send("position fen " + fen);
+  Board board;
+  CHECK(board.set_fen(fen));
+  MoveList legal;
+  generate_legal_moves(board, legal);
+
+  const auto start = std::chrono::steady_clock::now();
+  const std::string out = run_go(session, "go wtime 250 btime 250");
+  const long long elapsed_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - start)
+          .count();
+  CHECK(elapsed_ms < 1000);
+  CHECK_EQ(count_bestmoves(out), 1);
+  CHECK(legal_bestmove_for(out, board));
+  CHECK(out.find("info depth ") == std::string::npos);
+
+  const std::string decision = find_line(out, "info string decision ");
+  CHECK(!decision.empty());
+  CHECK_EQ(field_after(decision, "book"), std::string("0"));
+  CHECK_EQ(field_after(decision, "fallback"), std::string("0"));
+  CHECK_EQ(field_after(decision, "move"), bestmove_from(out));
+
+  const std::vector<LoggedCandidate> candidates =
+      parse_candidates(decision);
+  CHECK(!candidates.empty());
+  CHECK(candidates.size() < static_cast<std::size_t>(legal.count));
+  CHECK_EQ(candidates[0].move, field_after(decision, "best"));
+  int chosen = 0;
+  double probability_sum = 0.0;
+  for (const LoggedCandidate& candidate : candidates) {
+    if (candidate.flags.find('C') != std::string::npos) {
+      ++chosen;
+      CHECK_EQ(candidate.move, bestmove_from(out));
+    }
+    probability_sum += candidate.probability;
+  }
+  CHECK_EQ(chosen, 1);
+  CHECK(std::fabs(probability_sum - 1.0) < 0.02);
+}

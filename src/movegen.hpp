@@ -19,6 +19,10 @@ enum class GenType {
 void generate_pseudo_legal(const Board& board, MoveList& out,
                            GenType type = GenType::All);
 
+// Returns true as soon as one legal move is found; stops move generation
+// early instead of building the full list.
+bool has_any_legal_move(Board& board);
+
 // Visits each legal move once with the move still applied to the board, then
 // unmakes it. Callbacks must leave the board as they found it (apart from
 // nested calls that unmake their own moves). Search should use this instead

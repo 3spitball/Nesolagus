@@ -95,19 +95,6 @@ bool Searcher::check_stop() {
   return false;
 }
 
-bool Searcher::has_legal_move(Board& board) {
-  MoveList moves;
-  generate_pseudo_legal(board, moves, GenType::All);
-  const Color us = board.side_to_move();
-  for (const Move& move : moves) {
-    board.make_move(move);
-    const bool legal = !board.in_check(us);
-    board.unmake_move(move);
-    if (legal) return true;
-  }
-  return false;
-}
-
 bool Searcher::tt_probe(uint64_t key, int depth, int ply, int alpha, int beta,
                         Move& move, int& score) {
   if (tt_.empty()) return false;
@@ -223,7 +210,7 @@ int Searcher::qsearch(Board& board, int alpha, int beta, int ply) {
   if (board.is_insufficient_material()) return 0;
   const bool in_check = board.in_check();
   if (board.halfmove_clock() >= 100) {
-    if (!in_check || has_legal_move(board)) return 0;
+    if (!in_check || has_any_legal_move(board)) return 0;
     return -kMateScore + ply;
   }
   if (ply > 0 && board.halfmove_clock() >= 4 && board.has_repetition()) {
@@ -237,7 +224,7 @@ int Searcher::qsearch(Board& board, int alpha, int beta, int ply) {
     if (stand_pat >= beta) {
       // A stalemated side has no quiet or capture move and scores exactly 0,
       // not a stand-pat cutoff.
-      return has_legal_move(board) ? stand_pat : 0;
+      return has_any_legal_move(board) ? stand_pat : 0;
     }
     if (stand_pat > alpha) alpha = stand_pat;
     best_score = stand_pat;
@@ -304,7 +291,7 @@ int Searcher::qsearch(Board& board, int alpha, int beta, int ply) {
   }
 
   if (in_check && legal_count == 0) return -kMateScore + ply;
-  if (!in_check && legal_count == 0 && !has_legal_move(board)) return 0;
+  if (!in_check && legal_count == 0 && !has_any_legal_move(board)) return 0;
   return best_score;
 }
 
@@ -318,7 +305,7 @@ int Searcher::negamax(Board& board, int depth, int alpha, int beta, int ply) {
   if (ply > 0) {
     if (board.is_insufficient_material()) return 0;
     if (board.halfmove_clock() >= 100) {
-      if (!in_check || has_legal_move(board)) return 0;
+      if (!in_check || has_any_legal_move(board)) return 0;
       return -kMateScore + ply;
     }
     if (board.halfmove_clock() >= 4 && board.has_repetition()) return 0;

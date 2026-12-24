@@ -9,6 +9,7 @@
 #include "book_data.hpp"
 #include "movegen.hpp"
 #include "select.hpp"
+#include "text.hpp"
 
 namespace nesolagus {
 namespace {
@@ -28,27 +29,6 @@ bool parse_weight(const std::string& text, int& weight) {
   if (value < kMinLineWeight || value > kMaxLineWeight) return false;
   weight = static_cast<int>(value);
   return true;
-}
-
-std::string trimmed(const std::string& text) {
-  std::size_t begin = 0;
-  std::size_t end = text.size();
-  while (begin < end && std::isspace(static_cast<unsigned char>(text[begin]))) {
-    ++begin;
-  }
-  while (end > begin &&
-         std::isspace(static_cast<unsigned char>(text[end - 1]))) {
-    --end;
-  }
-  return text.substr(begin, end - begin);
-}
-
-std::vector<std::string> split_words(const std::string& text) {
-  std::vector<std::string> words;
-  std::istringstream is(text);
-  std::string word;
-  while (is >> word) words.push_back(word);
-  return words;
 }
 
 void add_weight(std::unordered_map<uint64_t, std::vector<BookMove>>& positions,
@@ -88,7 +68,7 @@ bool Book::load_text(const std::string& text, std::string* error) {
   while (std::getline(lines, raw_line)) {
     ++line_number;
     if (!raw_line.empty() && raw_line.back() == '\r') raw_line.pop_back();
-    const std::string line = trimmed(raw_line);
+    const std::string line = trim_ascii(raw_line);
     if (line.empty() || line[0] == '#') continue;
 
     const std::size_t bar = line.find('|');
@@ -97,8 +77,8 @@ bool Book::load_text(const std::string& text, std::string* error) {
       return fail("multiple '|' separators");
     }
 
-    const std::string moves_text = trimmed(line.substr(0, bar));
-    const std::string weight_text = trimmed(line.substr(bar + 1));
+    const std::string moves_text = trim_ascii(line.substr(0, bar));
+    const std::string weight_text = trim_ascii(line.substr(bar + 1));
     int weight = 0;
     if (!parse_weight(weight_text, weight)) {
       return fail("weight must be an integer in 1..50");

@@ -40,7 +40,6 @@ class Book {
   bool load_text(const std::string& text, std::string* error = nullptr);
 
   bool empty() const { return positions_.empty(); }
-  std::size_t position_count() const { return positions_.size(); }
   const BookStats& stats() const { return stats_; }
 
   // Outgoing weighted book moves for the position, or nullptr if not in book.

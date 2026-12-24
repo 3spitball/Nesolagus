@@ -167,6 +167,19 @@ TEST(search_qsearch_recognizes_stalemate) {
   CHECK(is_legal_move(board, result.best_move));
 }
 
+TEST(qsearch_stalemate_overrides_stand_pat_cutoff) {
+  // Black has an extra knight but no legal move; the static score is positive,
+  // so a stand-pat beta cutoff would otherwise score this as a win.
+  Board stalemate = make_board("n6k/2p2K1p/1pP4P/1P6/8/8/8/8 b - - 0 1");
+  Searcher searcher;
+  std::atomic<bool> stop{false};
+  Board warm = make_board(Board::kStartFen);
+  SearchLimits warm_limits;
+  warm_limits.depth = 1;
+  searcher.search(warm, warm_limits, stop);
+  CHECK_EQ(SearcherTestAccess::qsearch(searcher, stalemate, 0, 100, 1), 0);
+}
+
 TEST(search_insufficient_material_is_draw) {
   Board board = make_board("4k3/8/8/8/8/8/8/4KB2 w - - 0 1");
   SearchLimits limits;

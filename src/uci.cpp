@@ -8,6 +8,7 @@
 #include "book.hpp"
 #include "movegen.hpp"
 #include "select.hpp"
+#include "text.hpp"
 #include "time.hpp"
 
 namespace nesolagus {
@@ -15,30 +16,6 @@ namespace {
 
 constexpr long long kMaxParsedTimeMs = 24LL * 60 * 60 * 1000;
 constexpr int kMaxDepthLimit = 64;
-
-std::string lower_ascii(std::string text) {
-  for (char& c : text) {
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-  }
-  return text;
-}
-
-std::vector<std::string> tokenize(const std::string& line) {
-  std::vector<std::string> tokens;
-  std::string current;
-  for (char c : line) {
-    if (std::isspace(static_cast<unsigned char>(c))) {
-      if (!current.empty()) {
-        tokens.push_back(current);
-        current.clear();
-      }
-    } else {
-      current += c;
-    }
-  }
-  if (!current.empty()) tokens.push_back(current);
-  return tokens;
-}
 
 std::string join_tokens(const std::vector<std::string>& tokens, std::size_t begin,
                         std::size_t end) {
@@ -430,7 +407,7 @@ void Uci::handle_go(const std::vector<std::string>& tokens) {
 }
 
 void Uci::handle_line(const std::string& line) {
-  const std::vector<std::string> tokens = tokenize(line);
+  const std::vector<std::string> tokens = split_words(line);
   if (tokens.empty()) return;
 
   const std::string command = lower_ascii(tokens[0]);

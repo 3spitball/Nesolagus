@@ -253,6 +253,8 @@ bool Board::set_fen(const std::string& fen) {
   tmp.halfmove_clock_ = halfmove;
   tmp.fullmove_number_ = fullmove;
 
+  if (tmp.in_check(opposite(tmp.side_to_move()))) return false;
+
   tmp.key_ = tmp.compute_hash();
   tmp.position_keys_.assign(1, tmp.key_);
   tmp.undo_stack_.clear();

@@ -121,7 +121,6 @@ class Searcher {
   static constexpr int kMaxPly = 64;
 
   bool check_stop();
-  bool has_legal_move(Board& board);
   bool tt_probe(uint64_t key, int depth, int ply, int alpha, int beta,
                 Move& move, int& score);
   void tt_store(uint64_t key, int depth, int ply, int score, Bound bound,

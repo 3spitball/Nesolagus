@@ -1,5 +1,7 @@
 #include "movegen.hpp"
 
+#include "text.hpp"
+
 namespace nesolagus {
 namespace {
 
@@ -8,14 +10,16 @@ constexpr int kBishopOffsets[4] = {17, 15, -17, -15};
 constexpr int kRookOffsets[4] = {16, 1, -16, -1};
 constexpr int kKingOffsets[8] = {1, -1, 16, -16, 17, 15, -17, -15};
 
-void add_promotions(MoveList& out, Square from, Square to) {
-  out.add(Move::create(from, to, Move::PROMOTION, QUEEN));
-  out.add(Move::create(from, to, Move::PROMOTION, ROOK));
-  out.add(Move::create(from, to, Move::PROMOTION, BISHOP));
-  out.add(Move::create(from, to, Move::PROMOTION, KNIGHT));
+template <typename Emit>
+bool emit_promotions(Emit& emit, Square from, Square to) {
+  return emit(Move::create(from, to, Move::PROMOTION, QUEEN)) &&
+         emit(Move::create(from, to, Move::PROMOTION, ROOK)) &&
+         emit(Move::create(from, to, Move::PROMOTION, BISHOP)) &&
+         emit(Move::create(from, to, Move::PROMOTION, KNIGHT));
 }
 
-void generate_castling(const Board& pos, MoveList& out, Color us) {
+template <typename Emit>
+bool generate_castling(const Board& pos, Emit& emit, Color us) {
   const Color them = opposite(us);
   const uint8_t rights = pos.castling_rights();
   const Square base = us == WHITE ? 0 : 112;
@@ -36,7 +40,7 @@ void generate_castling(const Board& pos, MoveList& out, Color us) {
       pos.piece_at(sq_f) == NO_PIECE && pos.piece_at(sq_g) == NO_PIECE &&
       !pos.is_attacked(sq_e, them) && !pos.is_attacked(sq_f, them) &&
       !pos.is_attacked(sq_g, them)) {
-    out.add(Move::create(sq_e, sq_g, Move::CASTLING));
+    if (!emit(Move::create(sq_e, sq_g, Move::CASTLING))) return false;
   }
 
   if ((rights & ooo) && pos.piece_at(sq_e) == king && pos.piece_at(sq_a) == rook &&
@@ -44,37 +48,14 @@ void generate_castling(const Board& pos, MoveList& out, Color us) {
       pos.piece_at(sq_d) == NO_PIECE &&
       !pos.is_attacked(sq_e, them) && !pos.is_attacked(sq_d, them) &&
       !pos.is_attacked(sq_c, them)) {
-    out.add(Move::create(sq_e, sq_c, Move::CASTLING));
+    if (!emit(Move::create(sq_e, sq_c, Move::CASTLING))) return false;
   }
+  return true;
 }
 
-std::string lowercase_ascii(std::string text) {
-  for (char& c : text) {
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-  }
-  return text;
-}
-
-void trim_whitespace(std::string& text) {
-  std::size_t begin = 0;
-  while (begin < text.size() &&
-         (text[begin] == ' ' || text[begin] == '\t' || text[begin] == '\r' ||
-          text[begin] == '\n' || text[begin] == '\v' || text[begin] == '\f')) {
-    ++begin;
-  }
-  std::size_t end = text.size();
-  while (end > begin &&
-         (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r' ||
-          text[end - 1] == '\n' || text[end - 1] == '\v' || text[end - 1] == '\f')) {
-    --end;
-  }
-  text = text.substr(begin, end - begin);
-}
-
-}  // namespace
-
-void generate_pseudo_legal(const Board& pos, MoveList& out, GenType type) {
-  out.count = 0;
+// Emits moves in the fixed order; emit returns false to stop early.
+template <typename Emit>
+bool generate_pseudo_legal_impl(const Board& pos, GenType type, Emit&& emit) {
   const Color us = pos.side_to_move();
   const Color them = opposite(us);
   const int push = us == WHITE ? 16 : -16;
@@ -84,7 +65,9 @@ void generate_pseudo_legal(const Board& pos, MoveList& out, GenType type) {
 
   for (int type_index = PAWN; type_index <= KING; ++type_index) {
     const PieceType pt = static_cast<PieceType>(type_index);
-    const Board::PieceList& pieces = pos.piece_list(make_piece(us, pt));
+    // Copy the list: early-exit legality probes make and unmake moves while
+    // generation is suspended, which can reorder the live piece list.
+    const Board::PieceList pieces = pos.piece_list(make_piece(us, pt));
     for (int index = 0; index < pieces.count; ++index) {
       const Square sq = pieces.squares[index];
       switch (pt) {
@@ -93,15 +76,17 @@ void generate_pseudo_legal(const Board& pos, MoveList& out, GenType type) {
           const Square one = sq + push;
           if (on_board(one) && pos.piece_at(one) == NO_PIECE) {
             if (rank_of(one) == promo_rank) {
-              if (type != GenType::Quiets) add_promotions(out, sq, one);
-            } else {
-              if (type != GenType::Captures) {
-                out.add(Move::create(sq, one));
-                if (rank_of(sq) == start_rank) {
-                  const Square two = sq + 2 * push;
-                  if (pos.piece_at(two) == NO_PIECE) {
-                    out.add(Move::create(sq, two));
-                  }
+              if (type != GenType::Quiets &&
+                  !emit_promotions(emit, sq, one)) {
+                return false;
+              }
+            } else if (type != GenType::Captures) {
+              if (!emit(Move::create(sq, one))) return false;
+              if (rank_of(sq) == start_rank) {
+                const Square two = sq + 2 * push;
+                if (pos.piece_at(two) == NO_PIECE &&
+                    !emit(Move::create(sq, two))) {
+                  return false;
                 }
               }
             }
@@ -115,16 +100,17 @@ void generate_pseudo_legal(const Board& pos, MoveList& out, GenType type) {
             if (target != NO_PIECE && piece_color(target) == them) {
               if (type != GenType::Quiets) {
                 if (rank_of(to) == promo_rank) {
-                  add_promotions(out, sq, to);
-                } else {
-                  out.add(Move::create(sq, to));
+                  if (!emit_promotions(emit, sq, to)) return false;
+                } else if (!emit(Move::create(sq, to))) {
+                  return false;
                 }
               }
             } else if (target == NO_PIECE && to == pos.ep_square()) {
               const Square captured = to - push;
               if (pos.piece_at(captured) == enemy_pawn &&
-                  type != GenType::Quiets) {
-                out.add(Move::create(sq, to, Move::EN_PASSANT));
+                  type != GenType::Quiets &&
+                  !emit(Move::create(sq, to, Move::EN_PASSANT))) {
+                return false;
               }
             }
           }
@@ -137,9 +123,13 @@ void generate_pseudo_legal(const Board& pos, MoveList& out, GenType type) {
             if (!on_board(to)) continue;
             const Piece target = pos.piece_at(to);
             if (target == NO_PIECE) {
-              if (type != GenType::Captures) out.add(Move::create(sq, to));
+              if (type != GenType::Captures && !emit(Move::create(sq, to))) {
+                return false;
+              }
             } else if (piece_color(target) == them) {
-              if (type != GenType::Quiets) out.add(Move::create(sq, to));
+              if (type != GenType::Quiets && !emit(Move::create(sq, to))) {
+                return false;
+              }
             }
           }
           break;
@@ -154,25 +144,28 @@ void generate_pseudo_legal(const Board& pos, MoveList& out, GenType type) {
               for (Square to = sq + offset; on_board(to); to += offset) {
                 const Piece target = pos.piece_at(to);
                 if (target == NO_PIECE) {
-                  if (type != GenType::Captures) {
-                    out.add(Move::create(sq, to));
+                  if (type != GenType::Captures &&
+                      !emit(Move::create(sq, to))) {
+                    return false;
                   }
                   continue;
                 }
-                if (piece_color(target) == them && type != GenType::Quiets) {
-                  out.add(Move::create(sq, to));
+                if (piece_color(target) == them && type != GenType::Quiets &&
+                    !emit(Move::create(sq, to))) {
+                  return false;
                 }
                 break;
               }
             }
+            return true;
           };
           if (pt == BISHOP) {
-            slide(kBishopOffsets, 4);
+            if (!slide(kBishopOffsets, 4)) return false;
           } else if (pt == ROOK) {
-            slide(kRookOffsets, 4);
+            if (!slide(kRookOffsets, 4)) return false;
           } else {
-            slide(kBishopOffsets, 4);
-            slide(kRookOffsets, 4);
+            if (!slide(kBishopOffsets, 4)) return false;
+            if (!slide(kRookOffsets, 4)) return false;
           }
           break;
         }
@@ -183,12 +176,19 @@ void generate_pseudo_legal(const Board& pos, MoveList& out, GenType type) {
             if (!on_board(to)) continue;
             const Piece target = pos.piece_at(to);
             if (target == NO_PIECE) {
-              if (type != GenType::Captures) out.add(Move::create(sq, to));
+              if (type != GenType::Captures && !emit(Move::create(sq, to))) {
+                return false;
+              }
             } else if (piece_color(target) == them) {
-              if (type != GenType::Quiets) out.add(Move::create(sq, to));
+              if (type != GenType::Quiets && !emit(Move::create(sq, to))) {
+                return false;
+              }
             }
           }
-          if (type != GenType::Captures) generate_castling(pos, out, us);
+          if (type != GenType::Captures &&
+              !generate_castling(pos, emit, us)) {
+            return false;
+          }
           break;
         }
 
@@ -197,6 +197,27 @@ void generate_pseudo_legal(const Board& pos, MoveList& out, GenType type) {
       }
     }
   }
+  return true;
+}
+
+}  // namespace
+
+void generate_pseudo_legal(const Board& pos, MoveList& out, GenType type) {
+  out.count = 0;
+  generate_pseudo_legal_impl(pos, type, [&](Move move) {
+    out.add(move);
+    return true;
+  });
+}
+
+bool has_any_legal_move(Board& board) {
+  const Color us = board.side_to_move();
+  return !generate_pseudo_legal_impl(board, GenType::All, [&](Move move) {
+    board.make_move(move);
+    const bool legal = !board.in_check(us);
+    board.unmake_move(move);
+    return !legal;
+  });
 }
 
 void generate_legal_moves(Board& board, MoveList& out) {
@@ -205,8 +226,7 @@ void generate_legal_moves(Board& board, MoveList& out) {
 }
 
 bool parse_uci_move(Board& board, const std::string& text, Move& out) {
-  std::string move_text = lowercase_ascii(text);
-  trim_whitespace(move_text);
+  const std::string move_text = trim_ascii(lower_ascii(text));
   if (move_text.size() != 4 && move_text.size() != 5) return false;
 
   const Square from = parse_square(move_text.substr(0, 2));

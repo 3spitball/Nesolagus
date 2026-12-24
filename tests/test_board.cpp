@@ -236,6 +236,10 @@ TEST(invalid_fen_rejected_without_side_effects) {
       "4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1",
       "4k3/8/8/8/8/8/8/4K4 w - - 0 1",
       "4k3/8/8/8/8/8/8/4K3 w - - 0 1 x",
+      // The side not to move may not be in check.
+      "4k3/4R3/8/8/8/8/8/4K3 w - - 0 1",
+      "4k3/4r3/8/8/8/8/8/4K3 b - - 0 1",
+      "8/8/8/8/8/8/4k3/4K3 w - - 0 1",
   };
 
   for (const char* fen_text : invalid_fens) {
@@ -421,7 +425,7 @@ TEST(castling_mechanics) {
 
   // Passing through an attacked square disallows kingside castling.
   Board through_check;
-  CHECK(through_check.set_fen("r4r1k/8/8/8/8/8/8/R3K2R w KQ - 0 1"));
+  CHECK(through_check.set_fen("r4rk1/8/8/8/8/8/8/R3K2R w KQ - 0 1"));
   CHECK(!has_legal_move(through_check, "e1g1"));
   CHECK(has_legal_move(through_check, "e1c1"));
 
@@ -749,17 +753,24 @@ TEST(checkmate_and_stalemate_positions) {
   CHECK(stalemate.set_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"));
   CHECK(!stalemate.in_check(BLACK));
   CHECK_EQ(legal_move_count(stalemate), 0);
+  CHECK(!has_any_legal_move(stalemate));
 
   Board checkmate;
   CHECK(checkmate.set_fen("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1"));
   CHECK(checkmate.in_check(BLACK));
   CHECK_EQ(legal_move_count(checkmate), 0);
+  CHECK(!has_any_legal_move(checkmate));
 
   // Not in check, but all king moves are covered: also stalemate.
   Board king_stalemate;
   CHECK(king_stalemate.set_fen("7k/8/6QK/8/8/8/8/8 b - - 0 1"));
   CHECK(!king_stalemate.in_check(BLACK));
   CHECK_EQ(legal_move_count(king_stalemate), 0);
+  CHECK(!has_any_legal_move(king_stalemate));
+
+  Board start;
+  start.set_startpos();
+  CHECK(has_any_legal_move(start));
 }
 
 TEST(random_playouts_make_unmake_and_hash) {

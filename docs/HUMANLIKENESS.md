@@ -1,4 +1,14 @@
-# Nesolagus Human-Likeness and Calibration Report (Phase 4)
+# Nesolagus Human-Likeness and Calibration Report — v1.0.0 (frozen)
+
+> **Release-scoped v1.0.0 report.** This document preserves the calibration and
+> validation evidence for Nesolagus **v1.0.0** (tag `v1.0.0`, commit `9294130`).
+> The v1.0.0 binary reported `Nesolagus 0.1.0`; v1.0.1 fixes the version
+> identity (now `1.0.1`) with no preset, selection, book, or time-management
+> change. No measurement below was rewritten. Recorded verification and CI logs
+> for v1.0.0 and later releases live in [VERIFICATION.md](VERIFICATION.md);
+> release notes are in [CHANGELOG.md](CHANGELOG.md). At the v1.0.0 release the
+> suite had 8 CTest targets; the current v1.0.1 tree has 9 targets, 78 C++
+> unit cases, and 13 Python tool unit tests.
 
 This report records the Phase 4 calibration and validation of Nesolagus
 v0.1.0: frozen level/style presets, anchor and round-robin strength matches at
@@ -10,7 +20,7 @@ PGN live outside the repository and are never shipped.
 
 *Phase 4 results below are frozen and unchanged. Phase 5 hardening/release
 status is recorded in the Section 9 scorecard, Section 10, and
-`README.md`/`docs/DESIGN.md`.*
+`docs/VERIFICATION.md`.*
 
 **Freeze date (local):** 2026-12-23. The preset parameters in `src/presets.hpp`
 were frozen unchanged from Phase 3; the only post-Phase-3 behavioral change
@@ -808,7 +818,7 @@ the overall L4–L6 blunder rate are supported. The blind club-player test,
 per-level target-cohort human data, and clock-pressure blunder response stay
 unverified. Phase 5 local hardening, GitHub Actions CI, repository
 publication, and the published `v1.0.0` GitHub Release are recorded in the
-scorecard, Section 10, and `README.md`/`docs/DESIGN.md`.
+scorecard, Section 10, and `docs/VERIFICATION.md`.
 
 ## 10. Limitations and Unverified Items
 
@@ -836,7 +846,7 @@ scorecard, Section 10, and `README.md`/`docs/DESIGN.md`.
   LF files at the tag, the Windows archive contains the 161,280-byte MSVC
   binary, and extracted `nesolagus.exe` ran locally (`Nesolagus 0.1.0`,
   `uciok`, `readyok`, `bestmove g2g3`). Full CI artifact and release details
-  are in `README.md` and `docs/DESIGN.md`.
+  are in `docs/VERIFICATION.md`.
 - **No tuning on held-out data:** presets are frozen unchanged from Phase 3
   (only the clock-safety fix changed time behavior). The held-out human
   metrics were inspected once after freeze and did not drive changes. This
@@ -870,7 +880,7 @@ scorecard, Section 10, and `README.md`/`docs/DESIGN.md`.
   fixed-limit and 200 clocked self-play games with zero anomalies or
   probability issues and zero clocked time losses (worst own-clock margin
   240 ms), plus malformed-input fuzzing; these remain single-machine samples,
-  not exhaustive proof (details in `README.md` and `docs/DESIGN.md`).
+  not exhaustive proof (details in `docs/VERIFICATION.md`).
 - **Phase 5 scope:** Phase 5 fixed six audit findings, added audit-fix
   regression tests and a UCI edge-case test, fuzzed malformed input, ran the
   soak/self-play checks, and added deterministic release packaging

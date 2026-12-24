@@ -26,14 +26,16 @@ with human-like move selection, error modeling, and time use (see
   200 ms clock-safety margin, and [`docs/HUMANLIKENESS.md`](docs/HUMANLIKENESS.md)
   with measured strength, style/timing checks, confidence intervals, and
   disclosed weak metrics).
-- **Phase 5 — Hardening and Release: complete locally** (six audit findings
-  fixed; 1,000-game fixed-limit and 200-game clocked soak with zero anomalies,
+- **Phase 5 — Hardening and Release: complete** (six audit findings fixed;
+  1,000-game fixed-limit and 200-game clocked soak with zero anomalies,
   probability issues, or clocked time losses; malformed-input fuzzing; UCI
-  edge-case regression coverage; Windows x64 Release package built from the
-  hardened sources; local git commit and annotated `v1.0.0` tag created; CI
-  workflow updated to upload binaries and package Windows/Linux archives).
-  MSVC/GitHub CI and a Linux x64 Release build have not run yet (no remote
-  push, no local Linux toolchain); see [Known Limitations](#known-limitations).
+  edge-case regression coverage; deterministic release packager; repository
+  pushed to GitHub `3spitball/Nesolagus` (created private) with annotated
+  `v1.0.0` tag). GitHub Actions CI passed on Linux GCC, Linux Clang, Windows
+  MSVC, and Linux ASan+UBSan; the Linux GCC and Windows MSVC jobs built and
+  verified release archives and uploaded them with raw binaries and checksums.
+  See [Recorded CI Verification](#recorded-ci-verification) and
+  [Known Limitations](#known-limitations).
 
 ## Confirmed Decisions (PLAN.md §11 and v1.0 release)
 
@@ -122,21 +124,21 @@ python tools/package_release.py --binary build/Release/nesolagus.exe \
 docs 0644); `win64` produces `nesolagus-v1.0.0-win64.zip`. Entries use fixed
 order and timestamps, so repeated runs with identical inputs and docs produce
 the same archive hash. `--no-verify` skips extraction/smoke verification. The
-CI workflow runs this packager in the Linux GCC Release and Windows MSVC
-Release jobs and uploads raw binaries, archives, and checksum files as build
-artifacts; those jobs have not run yet.
+CI workflow runs this packager (with default verification) in the Linux GCC
+Release and Windows MSVC Release jobs and uploads raw binaries, archives, and
+checksum files as workflow artifacts; see
+[Recorded CI Verification](#recorded-ci-verification).
 
 ### Recorded Local Verification
 
 Release builds used LLVM-MinGW GCC with Ninja on a Windows development machine
 (i5-12400F, 6 cores/12 threads, 32 GB RAM; the engine is single-threaded;
 Phase 4 calibration matches used 2–4 concurrent games and Phase 5 clocked soak
-used 2, under normal desktop background load). MSVC, the CI workflow, and a
-Linux build host were not available locally; see `.github/workflows/ci.yml`
-for the Linux GCC/Clang, Windows MSVC, and Linux ASan+UBSan jobs. The workflow
-now uploads built binaries and, in the Linux GCC and Windows MSVC jobs, runs
-`tools/package_release.py` and uploads release archives plus checksums; those
-CI steps have not run yet because no remote is configured.
+used 2, under normal desktop background load). MSVC and a Linux build host
+were not available locally, so local verification used Windows LLVM-MinGW
+GCC; `.github/workflows/ci.yml` was then verified on GitHub Actions for Linux
+GCC, Linux Clang, Windows MSVC, and Linux ASan+UBSan (see
+[Recorded CI Verification](#recorded-ci-verification)).
 
 - **Release CTest (post-audit current sources, temporary build outside the
   repository):** 8/8 targets pass in 9.70 s: `test_board` (18 tests), `perft`,
@@ -301,13 +303,17 @@ CI steps have not run yet because no remote is configured.
     every batch (19–24 opening names / 23–32 ECO codes per batch); the `3+0.1`
     batch had `e4`×16, `c4`×12, `d4`×7, `Nf3`×4, `f4`×1, worst margin 324 ms,
     and 0 fallbacks.
-- **Phase 5 release package (outside the repository):**
-  `nesolagus-v1.0.0-win64.zip` was built from the post-audit Release binary
-  (244,224 bytes; SHA-256
+- **Phase 5 local release package (outside the repository):**
+  `nesolagus-v1.0.0-win64.zip` was built in a temporary `dist/` directory from
+  the post-audit LLVM-MinGW Release binary (244,224 bytes; SHA-256
   `7118C93F648A313C8D43BD1441B7BD4493B4F91D9F2254A22DC4BC8471329F65`)
-  and contains `nesolagus.exe`, `LICENSE`, `README.md`, `docs/DESIGN.md`, and
-  `docs/HUMANLIKENESS.md`; archive size/SHA-256 are recorded beside the zip.
-  Frozen evidence hashes remain `build/nesolagus.exe`
+  with `tools/package_release.py --platform win64 --verify`, and rebuilt with
+  the final docs. It contains `nesolagus.exe`, `LICENSE`, `README.md`,
+  `docs/DESIGN.md`, and `docs/HUMANLIKENESS.md`; archive size/SHA-256 are
+  recorded in the adjacent `.sha256` and `SHA256SUMS.txt` files beside the zip
+  outside the repository. CI-built Linux and MSVC packages are separate
+  artifacts with their own checksums (see below). Frozen evidence hashes
+  remain `build/nesolagus.exe`
   `F108DAF4004A95BAB1A79576C4FC120A0C0BCB2FE0E50650B9F8428CEAFE71CA` and
   `src/presets.hpp`
   `831D944D91A011E9F6D012ED44F281CD5202A80D539C40A70A26A31393A1677E`;
@@ -315,18 +321,54 @@ CI steps have not run yet because no remote is configured.
   for the `stop`/`go` fix. The engine `id name`/`--version` string remains
   `Nesolagus 0.1.0` because `src/presets.hpp` is frozen; the package is
   labeled v1.0.0.
-- **Release repository and packaging state:** a local git repository was
-  initialized on branch `main` with all tracked sources and docs committed and
-  an annotated `v1.0.0` tag created. No remote is configured and nothing has
-  been pushed, so GitHub CI has not run. Generated `build*/` and `dist/` trees
-  are gitignored; the frozen Phase 4 `build/nesolagus.exe` and the temporary
-  package directory remain untracked. `tools/package_release.py` builds
-  deterministic Windows/Linux archives with `.sha256` checksums and verifies
-  the extracted package; it was exercised locally on Windows (the verified
-  win64 zip was rebuilt with it, with repeated runs producing identical
-  hashes). The `linux-x64` tar.gz layout was checked for deterministic
-  creation on Windows, but archive verification with a real Linux binary
-  awaits a Linux host/CI run.
+- **Release repository and packaging state:** the repository is pushed to
+  GitHub `3spitball/Nesolagus` (created private; `origin`
+  `https://github.com/3spitball/Nesolagus.git`) on branch `main` with an
+  annotated `v1.0.0` tag. Generated `build*/` and `dist/` trees and Python
+  caches are gitignored; the frozen Phase 4 `build/nesolagus.exe` and the
+  temporary local package directory remain untracked. `tools/package_release.py`
+  builds deterministic Windows/Linux archives with `.sha256` checksums and
+  verifies the extracted package; repeated local win64 runs produced identical
+  hashes and passed extraction verification, and CI verified both platforms.
+
+### Recorded CI Verification
+
+GitHub Actions workflow `CI`
+([run `51558757711`](https://github.com/3spitball/Nesolagus/actions/runs/51558757711))
+passed on the initial release commit `45946fdccf6d72fcccc5a8b2f04524aa812f9a15`
+for all four jobs on 2026-12-24 (runner versions and timing from the job
+logs):
+
+| Job | Runner / compiler | CTest | Artifacts |
+| --- | --- | --- | --- |
+| Linux GCC Release | `ubuntu-26.04`, GCC 15.2.0 | 8/8 in 9.32 s; `differential` passed with `python-chess` | raw binary + `nesolagus-release-linux-x64` (verified on Linux: `--version` `Nesolagus 0.1.0`, smoke `bestmove g2g3`) |
+| Linux Clang Release | `ubuntu-26.04`, Clang 21.1.8 | 8/8 in 6.95 s; `differential` skipped (no `python-chess`) | raw binary |
+| Windows MSVC Release | `windows-2025-vs2026`, MSVC 19.52.37032.0 | 8/8 in 9.83 s; `differential` skipped | raw binary + `nesolagus-release-win64` (verified: `--version` `Nesolagus 0.1.0`, smoke `bestmove g2g3`) |
+| Linux ASan+UBSan | `ubuntu-26.04`, Clang 21.1.8 | 8/8 in 14.53 s; `differential` skipped; leak detection on | none |
+
+Downloaded artifacts were inspected:
+
+- `nesolagus-release-linux-x64`: `nesolagus-v1.0.0-linux-x64.tar.gz`
+  (158,693 bytes; SHA-256
+  `dae5b1b3c0aca1fcda4fbf20014c0610e96c6ff3ad4b31f6abb23f4fa21b7bb8`,
+  matching its `.sha256` file) contains the 215,288-byte Linux GCC binary
+  (`06c13cfa42bcf6ff2eced716ce09fb68b34656b243180bf1ffe6b77445e32f97`,
+  mode 0755) and the four repository docs (mode 0644, bytes matching the
+  commit), with fixed mtime `2026-12-24T00:00:00Z` and uid/gid 0. The Linux
+  Clang binary is 190,888 bytes
+  (`1c23683866c2a534fb6f8dd9182a14bb4ae0dfce8d3cba07664dcf8d95b45c5a`).
+- `nesolagus-release-win64`: `nesolagus-v1.0.0-win64.zip` (140,800 bytes;
+  SHA-256 `f8cda190349a0e420955c771f83d548868bd4ee94b02c516503033b2a7b211f3`,
+  matching its `.sha256` file) contains the 161,280-byte MSVC binary
+  (`5b1166e0220492c21285181fef0666b31cc9e04a3bc5205cba88ef111f2af86c`)
+  and the four docs; the binary is identical to the raw
+  `nesolagus-windows-msvc-binary` artifact, and running it locally produced
+  `Nesolagus 0.1.0`, `uciok`, `readyok`, and `bestmove g2g3`.
+- The Windows runner checkout converted the four docs to CRLF, so that run's
+  win64 archive docs differ from the LF repository files only by line endings
+  (they match after LF normalization). `.gitattributes` now pins text
+  checkouts to LF so later Windows jobs package byte-identical docs. Each CI
+  run uploads archives with their own `.sha256` files.
 
 ## Usage
 
@@ -474,6 +516,7 @@ CLI flags: `--version`, `--help`.
 ## Repository Layout
 
 ```text
+.gitattributes              # LF text checkout normalization
 CMakeLists.txt
 docs/DESIGN.md              # architecture, Phases 3–5 fixes/verification notes
 docs/HUMANLIKENESS.md       # Phase 4 calibration report, CIs, weak metrics, limitations
@@ -533,17 +576,18 @@ tools/                      # dev-only helpers, not shipped
   and produces shallow zero-budget replies (legal search fallbacks, never
   random-legal moves). This was a deliberate choice after pre-fix `1+0` games
   lost on time; `movetime` searches are not capped by the clock-mode margin.
-- **Release verification limits (Phase 5):** local builds and the Windows x64
-  package used LLVM-MinGW on Windows. MSVC, GitHub CI, and a local Linux x64
-  Release build were not available (no MSVC toolset and no Linux toolchain/WSL
-  distro). A local git repository, commit, and annotated `v1.0.0` tag now
-  exist, and the CI workflow is updated to upload binaries and package
-  Linux/Windows archives, but no remote is configured, nothing has been
-  pushed, and CI has not run yet. The engine `id name`/`--version` still
+- **Release verification limits (Phase 5):** local builds and the local
+  Windows x64 package used LLVM-MinGW GCC on Windows. MSVC (19.52.37032.0),
+  Linux GCC (15.2.0), Linux Clang (21.1.8), and Linux ASan+UBSan builds were
+  verified in GitHub Actions run `51558757711` on GitHub-hosted `ubuntu-26.04`
+  and `windows-2025-vs2026` runners, including Linux-side and MSVC archive
+  verification. The repository `3spitball/Nesolagus` was created private and
+  no GitHub Release has been published. The engine `id name`/`--version` still
   reports `Nesolagus 0.1.0` because `src/presets.hpp` is frozen unchanged for
   evidence; the release archives are labeled v1.0.0. Fuzzing excludes byte
   `0x1A` on Windows text-mode stdin and is randomized robustness evidence,
-  not an exhaustive proof. Soak/fuzz results are single-machine samples.
+  not an exhaustive proof. Soak/fuzz results are single-machine samples. The
+  blind club-player test remains unplanned (Phase 0 decision).
 - Exact open-window root scoring is deliberately more expensive than PVS root
   bounds (~6× at startpos depth 6) to keep candidate diagnostics exact.
 - `Seed` guarantees deterministic replay only for fixed depth/nodes, not for

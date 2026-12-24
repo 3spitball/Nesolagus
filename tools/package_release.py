@@ -7,11 +7,15 @@ file; and by default verifies the archive by extracting it into a temporary
 directory, checking the file set and packaged docs, and running --version plus
 a short UCI smoke test on the extracted binary. Not shipped inside the package.
 
+The release version is read from src/version.hpp (`kEngineVersion`) unless
+`--version` is given; the packaged binary's `--version` and UCI `id name` must
+both report that same version. `--source-version` prints the source version.
+
 Examples:
   python tools/package_release.py --binary build/nesolagus \\
-      --platform linux-x64 --version 1.0.0 --out-dir dist
+      --platform linux-x64 --out-dir dist
   python tools/package_release.py --binary build/Release/nesolagus.exe \\
-      --platform win64 --version 1.0.0 --out-dir dist
+      --platform win64 --out-dir dist
 """
 
 import argparse
@@ -44,12 +48,57 @@ RELEASE_DATE_TIME = (2026, 12, 24, 0, 0, 0)
 RELEASE_EPOCH = calendar.timegm(RELEASE_DATE_TIME + (0, 0, 0))
 
 VERSION_LABEL_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]*$")
-ENGINE_VERSION_RE = re.compile(r"^Nesolagus \S+")
+SOURCE_VERSION_RE = re.compile(r'kEngineVersion\s*=\s*"([^"]+)"')
+ENGINE_NAME = "Nesolagus"
 BESTMOVE_RE = re.compile(r"^bestmove ([a-h][1-8][a-h][1-8][qrbn]?|0000)$")
 
 
 class PackageError(Exception):
     pass
+
+
+def read_source_version(root):
+    """Reads kEngineVersion from <root>/src/version.hpp, the only version
+    definition in the repository."""
+    version_path = os.path.join(root, "src", "version.hpp")
+    _require_file(version_path, "version source")
+    with open(version_path, "r", encoding="utf-8") as handle:
+        match = SOURCE_VERSION_RE.search(handle.read())
+    if not match or not VERSION_LABEL_RE.match(match.group(1)):
+        raise PackageError(
+            "could not parse kEngineVersion from {}".format(version_path)
+        )
+    return match.group(1)
+
+
+def expected_version_line(version):
+    return "{} {}".format(ENGINE_NAME, version)
+
+
+def check_version_output(text, version, label):
+    """Validates --version or UCI handshake output against `version`."""
+    expected = expected_version_line(version)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if label == "--version":
+        if not lines or lines[0] != expected:
+            raise PackageError(
+                "binary --version {!r} does not match package version {!r}".format(
+                    lines[0] if lines else "", expected
+                )
+            )
+        if len(lines) != 1:
+            raise PackageError(
+                "unexpected --version output: {!r}".format(text.strip())
+            )
+        return lines[0]
+    id_lines = [line for line in lines if line.startswith("id name ")]
+    if id_lines != ["id name " + expected]:
+        raise PackageError(
+            "binary UCI id name {!r} does not match package version {!r}".format(
+                id_lines, expected
+            )
+        )
+    return id_lines[0]
 
 
 def sha256_file(path):
@@ -162,7 +211,7 @@ def _run(exe, args, input_bytes, timeout):
 
 
 def verify_archive(archive_path, platform, root_name, binary_name, entries,
-                   timeout):
+                   version, timeout):
     temp_dir = tempfile.mkdtemp(prefix="nesolagus_verify_")
     try:
         extract_archive(archive_path, platform, temp_dir)
@@ -186,16 +235,14 @@ def verify_archive(archive_path, platform, root_name, binary_name, entries,
                 )
         exe = os.path.join(temp_dir, *root_name.split("/"), binary_name)
         code, out = _run(exe, ["--version"], None, timeout)
-        lines = [line.strip() for line in out.splitlines() if line.strip()]
-        version_line = lines[0] if lines else ""
-        if code != 0 or not ENGINE_VERSION_RE.match(version_line):
+        if code != 0:
             raise PackageError(
-                "unexpected --version result (exit {}): {!r}".format(
-                    code, out.strip()
-                )
+                "unexpected --version exit {}: {!r}".format(code, out.strip())
             )
+        version_line = check_version_output(out, version, "--version")
         smoke = b"uci\nisready\nposition startpos\ngo depth 2\nquit\n"
         code, out = _run(exe, [], smoke, timeout)
+        check_version_output(out, version, "UCI handshake")
         lines = [line.strip() for line in out.splitlines()]
         if code != 0:
             raise PackageError("UCI smoke exited {}: {!r}".format(code, out[-200:]))
@@ -220,12 +267,15 @@ def parse_args(argv):
         description="Build and optionally verify a deterministic Nesolagus "
                     "release archive (zip for win64, tar.gz for linux-x64)."
     )
-    parser.add_argument("--binary", required=True,
+    parser.add_argument("--binary",
                         help="path to the compiled engine binary")
-    parser.add_argument("--platform", required=True, choices=sorted(PLATFORMS),
+    parser.add_argument("--platform", choices=sorted(PLATFORMS),
                         help="target platform and archive format")
-    parser.add_argument("--version", default="1.0.0",
-                        help="release label (default: 1.0.0)")
+    parser.add_argument("--version", default=None,
+                        help="release label (default: read kEngineVersion from "
+                             "src/version.hpp)")
+    parser.add_argument("--source-version", action="store_true",
+                        help="print the version from src/version.hpp and exit")
     parser.add_argument("--out-dir", default="dist",
                         help="output directory (default: dist)")
     parser.add_argument("--root", default=None,
@@ -241,10 +291,24 @@ def parse_args(argv):
 def main(argv):
     args = parse_args(argv)
     try:
-        if not VERSION_LABEL_RE.match(args.version):
-            raise PackageError("invalid --version label: {!r}".format(args.version))
         root = (os.path.abspath(args.root) if args.root else
                 os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        source_version = read_source_version(root)
+        if args.source_version:
+            print(source_version)
+            return 0
+        if not args.binary or not args.platform:
+            raise PackageError("--binary and --platform are required")
+        if args.version is None:
+            args.version = source_version
+        if not VERSION_LABEL_RE.match(args.version):
+            raise PackageError("invalid --version label: {!r}".format(args.version))
+        if args.version != source_version:
+            raise PackageError(
+                "--version {} does not match src/version.hpp {}".format(
+                    args.version, source_version
+                )
+            )
         platform = PLATFORMS[args.platform]
         root_name = "nesolagus-v{}-{}".format(args.version, args.platform)
         archive_name = root_name + platform["ext"]
@@ -282,7 +346,7 @@ def main(argv):
         if not args.no_verify:
             version_line, bestmove = verify_archive(
                 archive_path, args.platform, root_name, platform["binary"],
-                entries, args.timeout,
+                entries, args.version, args.timeout,
             )
             print("verified: packaged files match repository; --version {!r}; "
                   "UCI smoke {}".format(version_line, bestmove))

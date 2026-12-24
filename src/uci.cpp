@@ -10,6 +10,7 @@
 #include "select.hpp"
 #include "text.hpp"
 #include "time.hpp"
+#include "version.hpp"
 
 namespace nesolagus {
 namespace {

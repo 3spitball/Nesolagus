@@ -1,8 +1,8 @@
 #include <iostream>
 #include <string>
 
-#include "presets.hpp"
 #include "uci.hpp"
+#include "version.hpp"
 
 namespace {
 

@@ -65,11 +65,40 @@ def file_fingerprint(path):
     }
 
 
+def _engine_spec_dir(spec):
+    for key, value in spec.options:
+        if key.lower() == "dir" and value:
+            return value
+    return None
+
+
+def _resolve_spec_file(value, base_dir, search_path=False):
+    """Resolve an EngineSpec cmd/arg that names an existing file."""
+    if not value:
+        return None
+    candidates = []
+    if os.path.isabs(value):
+        candidates.append(value)
+    else:
+        if base_dir:
+            candidates.append(os.path.join(base_dir, value))
+        candidates.append(os.path.join(os.getcwd(), value))
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return candidate
+    if search_path and not os.path.dirname(value):
+        return shutil.which(value)
+    return None
+
+
 def engine_spec_fingerprint(spec):
     """Serialize an EngineSpec plus the identity of files it references."""
     files = {}
-    for value in [spec.cmd] + list(spec.args):
-        fingerprint = file_fingerprint(value)
+    base_dir = _engine_spec_dir(spec)
+    references = [(spec.cmd, True)] + [(arg, False) for arg in spec.args]
+    for value, search_path in references:
+        resolved = _resolve_spec_file(value, base_dir, search_path)
+        fingerprint = file_fingerprint(resolved)
         if fingerprint is not None:
             files[fingerprint["path"]] = {
                 "size": fingerprint["size"],
@@ -718,10 +747,12 @@ def pair_elo(order, engines):
     if len(order) != 2:
         return None
     a, b = order
-    st = engines[a]
-    n = st["games"]
-    if n <= 0:
+    if a not in engines or b not in engines:
         return None
+    st = engines[a]
+    if st["games"] <= 0 or engines[b]["games"] <= 0:
+        return None
+    n = st["games"]
     score = st["score"]
     p = score / n
     elo_value = None

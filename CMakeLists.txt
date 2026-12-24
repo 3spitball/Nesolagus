@@ -1,5 +1,20 @@
 cmake_minimum_required(VERSION 3.20)
-project(Nesolagus VERSION 0.1.0 LANGUAGES CXX)
+
+# Single version source: parse `kEngineVersion` from src/version.hpp.
+set(NESOLAGUS_VERSION_FILE "${CMAKE_CURRENT_SOURCE_DIR}/src/version.hpp")
+file(STRINGS "${NESOLAGUS_VERSION_FILE}" NESOLAGUS_VERSION_LINE
+     REGEX "kEngineVersion[ \t]*=[ \t]*\"[^\"]+\"")
+string(REGEX REPLACE ".*kEngineVersion[ \t]*=[ \t]*\"([^\"]+)\".*" "\\1"
+       NESOLAGUS_VERSION "${NESOLAGUS_VERSION_LINE}")
+if(NESOLAGUS_VERSION STREQUAL "" OR NOT NESOLAGUS_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+  message(FATAL_ERROR
+    "Could not parse kEngineVersion from ${NESOLAGUS_VERSION_FILE}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${NESOLAGUS_VERSION_FILE})
+
+project(Nesolagus VERSION ${NESOLAGUS_VERSION} LANGUAGES CXX)
+message(STATUS "Nesolagus version ${PROJECT_VERSION}")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

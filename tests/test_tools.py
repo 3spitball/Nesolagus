@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import human_eval  # noqa: E402
 import match  # noqa: E402
 import neso_harness as h  # noqa: E402
+import package_release  # noqa: E402
 import selfplay  # noqa: E402
 
 
@@ -271,6 +272,77 @@ class ToolsTest(unittest.TestCase):
                 )
             second._load_cache()
             self.assertEqual(second.cache, {})
+
+    def test_engine_spec_fingerprint_resolves_dir_and_args(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = os.path.join(tmp, "engine.exe")
+            script = os.path.join(tmp, "anchor.py")
+            with open(engine, "wb") as handle:
+                handle.write(b"engine one")
+            with open(script, "wb") as handle:
+                handle.write(b"script one")
+            spec = h.EngineSpec(
+                name="A",
+                cmd="engine.exe",
+                options=[("dir", tmp), ("Level", "6")],
+                args=["anchor.py", "--mode", "random"],
+            )
+            first = h.engine_spec_fingerprint(spec)
+            self.assertEqual(
+                set(first["files"]),
+                {os.path.abspath(engine), os.path.abspath(script)},
+            )
+            with open(engine, "wb") as handle:
+                handle.write(b"engine two")
+            second = h.engine_spec_fingerprint(spec)
+            self.assertNotEqual(first, second)
+
+    def test_pair_elo_requires_both_engines_to_have_games(self):
+        summary_a = {
+            "games": 4,
+            "score": 2.0,
+            "wins": 1,
+            "draws": 2,
+            "losses": 1,
+        }
+        self.assertIsNone(
+            h.pair_elo(["A", "B"], {"A": summary_a, "B": {"games": 0}})
+        )
+        self.assertIsNone(h.pair_elo(["A", "B"], {"A": summary_a}))
+        self.assertIsNotNone(
+            h.pair_elo(["A", "B"], {"A": summary_a, "B": {"games": 4}})
+        )
+
+    def test_package_version_source_and_binary_checks(self):
+        version = package_release.read_source_version(ROOT)
+        self.assertRegex(version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
+        expected = "Nesolagus " + version
+        self.assertEqual(package_release.expected_version_line(version), expected)
+        self.assertEqual(
+            package_release.check_version_output(
+                expected + "\n", version, "--version"
+            ),
+            expected,
+        )
+        with self.assertRaises(package_release.PackageError):
+            package_release.check_version_output(
+                "Nesolagus 0.0.0\n", version, "--version"
+            )
+        handshake = "id name %s\nid author Nesolagus developers\nuciok\n" % expected
+        self.assertEqual(
+            package_release.check_version_output(
+                handshake, version, "UCI handshake"
+            ),
+            "id name " + expected,
+        )
+        with self.assertRaises(package_release.PackageError):
+            package_release.check_version_output(
+                "id name Nesolagus 0.0.0\nuciok\n", version, "UCI handshake"
+            )
+        with self.assertRaises(package_release.PackageError):
+            package_release.check_version_output(
+                "uciok\n", version, "UCI handshake"
+            )
 
     def test_clocked_selfplay_rejects_fixed_only_flags(self):
         parser = selfplay.build_parser()

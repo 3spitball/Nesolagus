@@ -44,6 +44,20 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Read version from src/version.hpp
+        id: version
+        shell: bash
+        run: echo "version=$(python tools/package_release.py --source-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Verify tag matches source version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          if [ "v${{ steps.version.outputs.version }}" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match src/version.hpp v${{ steps.version.outputs.version }}" >&2
+            exit 1
+          fi
+
       - name: Install python-chess (dev-only, Linux GCC job)
         if: matrix.install_chess
         run: python -m pip install python-chess
@@ -67,7 +81,7 @@ jobs:
 
       - name: Package and verify release archive (Linux GCC, Windows MSVC)
         if: matrix.package_platform != ''
-        run: python tools/package_release.py --binary "${{ matrix.binary_path }}" --platform "${{ matrix.package_platform }}" --version 1.0.0 --out-dir dist
+        run: python tools/package_release.py --binary "${{ matrix.binary_path }}" --platform "${{ matrix.package_platform }}" --out-dir dist
 
       - name: Upload engine binary
         uses: actions/upload-artifact@v4
@@ -81,7 +95,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nesolagus-release-${{ matrix.package_platform }}
-          path: dist/nesolagus-v1.0.0-${{ matrix.package_platform }}*
+          path: dist/nesolagus-v${{ steps.version.outputs.version }}-${{ matrix.package_platform }}*
           if-no-files-found: error
 
   sanitizers:
@@ -93,6 +107,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Read version from src/version.hpp
+        id: version
+        shell: bash
+        run: echo "version=$(python tools/package_release.py --source-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Verify tag matches source version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          if [ "v${{ steps.version.outputs.version }}" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match src/version.hpp v${{ steps.version.outputs.version }}" >&2
+            exit 1
+          fi
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNESOLAGUS_SANITIZE=ON

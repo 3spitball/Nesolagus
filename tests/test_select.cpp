@@ -167,6 +167,40 @@ TEST(level_presets_are_valid_and_monotonic) {
   CHECK(&level_preset(99) == &level_preset(kMaxLevel));
 }
 
+TEST(v1_preset_table_is_frozen) {
+  // Exact v1 values (see docs/HUMANLIKENESS.md). Changing any entry requires
+  // a behavior release, updated calibration evidence, and this expected table.
+  struct Expected {
+    int max_depth;
+    double time_factor;
+    int margin;
+    double temperature;
+    double noise;
+    double mistake_prob;
+    int severity;
+  };
+  const Expected expected[kLevelCount] = {
+      {2, 0.45, 180, 140.0, 90.0, 0.300, 300},
+      {3, 0.55, 155, 115.0, 75.0, 0.240, 260},
+      {4, 0.65, 130, 95.0, 62.0, 0.180, 225},
+      {5, 0.75, 110, 78.0, 50.0, 0.135, 190},
+      {6, 0.88, 90, 62.0, 40.0, 0.095, 155},
+      {8, 1.00, 72, 48.0, 30.0, 0.065, 125},
+      {10, 1.12, 58, 36.0, 22.0, 0.040, 95},
+      {12, 1.25, 45, 26.0, 15.0, 0.022, 70},
+  };
+  for (int i = 0; i < kLevelCount; ++i) {
+    const LevelPreset& p = kLevelPresets[i];
+    CHECK_EQ(p.max_depth, expected[i].max_depth);
+    CHECK_EQ(p.time_factor, expected[i].time_factor);
+    CHECK_EQ(p.shortlist_margin_cp, expected[i].margin);
+    CHECK_EQ(p.temperature_cp, expected[i].temperature);
+    CHECK_EQ(p.noise_cp, expected[i].noise);
+    CHECK_EQ(p.mistake_prob, expected[i].mistake_prob);
+    CHECK_EQ(p.mistake_severity_cp, expected[i].severity);
+  }
+}
+
 TEST(time_budget_options_and_pressure) {
   TimeLimits limits;
   limits.move_overhead_ms = 30;

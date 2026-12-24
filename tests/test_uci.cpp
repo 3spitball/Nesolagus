@@ -14,6 +14,7 @@
 #include "movegen.hpp"
 #include "test_framework.hpp"
 #include "uci.hpp"
+#include "version.hpp"
 
 namespace {
 
@@ -238,7 +239,9 @@ class BlockingBestmoveBuf : public std::stringbuf {
 TEST(uci_handshake_lists_identity_and_options) {
   Session session;
   const std::string text = session.send("uci");
-  CHECK(text.find("id name Nesolagus") == 0);
+  CHECK_EQ(text.find(std::string("id name ") + kEngineName + " " +
+                     kEngineVersion + "\n"),
+           0u);
   CHECK(text.find("id author ") != std::string::npos);
   CHECK(text.find("option name Level type spin default 6 min 1 max 8\n") !=
         std::string::npos);

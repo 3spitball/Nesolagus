@@ -16,10 +16,24 @@ Starts the engine as a subprocess and verifies:
 """
 
 import queue
+import os
+import re
 import subprocess
 import sys
 import threading
 import time
+
+
+def read_source_version():
+    version_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "src",
+        "version.hpp",
+    )
+    with open(version_path, "r", encoding="utf-8") as handle:
+        match = re.search(r'kEngineVersion\s*=\s*"([^"]+)"', handle.read())
+    assert match, "could not parse kEngineVersion from %s" % version_path
+    return match.group(1)
 
 
 class EngineProcess(object):
@@ -90,12 +104,13 @@ class EngineProcess(object):
 
 
 def check_handshake(path):
+    expected_identity = "id name Nesolagus " + read_source_version()
     engine = EngineProcess(path)
     try:
         engine.send("uci")
         lines = engine.read_until(lambda line: line == "uciok")
-        assert any(l.startswith("id name Nesolagus") for l in lines), (
-            "missing id name line in %r" % (lines,)
+        assert expected_identity in lines, (
+            "missing %r in %r" % (expected_identity, lines)
         )
         assert any(l.startswith("id author ") for l in lines), (
             "missing id author line in %r" % (lines,)
@@ -508,7 +523,10 @@ def check_version(path):
         universal_newlines=True,
     )
     assert proc.returncode == 0, "--version exited with %d" % proc.returncode
-    assert proc.stdout.startswith("Nesolagus "), "--version output: %r" % proc.stdout
+    expected = "Nesolagus " + read_source_version()
+    assert proc.stdout.strip() == expected, "--version output: %r (expected %r)" % (
+        proc.stdout, expected
+    )
 
 
 def main():

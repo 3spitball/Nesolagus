@@ -2,10 +2,6 @@
 
 namespace nesolagus {
 
-inline constexpr const char* kEngineName = "Nesolagus";
-inline constexpr const char* kEngineVersion = "0.1.0";
-inline constexpr const char* kEngineAuthor = "Nesolagus developers";
-
 // ---------------------------------------------------------------------------
 // Confirmed v1 targets and UCI option defaults (see docs/DESIGN.md).
 // Levels 1..8 target roughly 800..1900 estimated Elo, default level 6.

@@ -29,12 +29,13 @@ with human-like move selection, error modeling, and time use (see
 - **Phase 5 — Hardening and Release: complete** (six audit findings fixed;
   1,000-game fixed-limit and 200-game clocked soak with zero anomalies,
   probability issues, or clocked time losses; malformed-input fuzzing; UCI
-  edge-case regression coverage; deterministic release packager; repository
-  pushed to GitHub `3spitball/Nesolagus` (created private) with annotated
-  `v1.0.0` tag). GitHub Actions CI passed on Linux GCC, Linux Clang, Windows
-  MSVC, and Linux ASan+UBSan; the Linux GCC and Windows MSVC jobs built and
-  verified release archives and uploaded them with raw binaries and checksums.
-  See [Recorded CI Verification](#recorded-ci-verification) and
+  edge-case regression coverage; deterministic release packager; public
+  GitHub repository `3spitball/Nesolagus` with annotated `v1.0.0` tag and
+  published [`v1.0.0` GitHub Release](https://github.com/3spitball/Nesolagus/releases/tag/v1.0.0)).
+  GitHub Actions CI passed on Linux GCC, Linux Clang, Windows MSVC, and Linux
+  ASan+UBSan; the tag-triggered run built and verified the Linux and Windows
+  release archives and checksums now attached to the release. See
+  [Recorded CI Verification](#recorded-ci-verification) and
   [Known Limitations](#known-limitations).
 
 ## Confirmed Decisions (PLAN.md §11 and v1.0 release)
@@ -321,11 +322,13 @@ GCC, Linux Clang, Windows MSVC, and Linux ASan+UBSan (see
   for the `stop`/`go` fix. The engine `id name`/`--version` string remains
   `Nesolagus 0.1.0` because `src/presets.hpp` is frozen; the package is
   labeled v1.0.0.
-- **Release repository and packaging state:** the repository is pushed to
-  GitHub `3spitball/Nesolagus` (created private; `origin`
-  `https://github.com/3spitball/Nesolagus.git`) on branch `main` with an
-  annotated `v1.0.0` tag. Generated `build*/` and `dist/` trees and Python
-  caches are gitignored; the frozen Phase 4 `build/nesolagus.exe` and the
+- **Release repository and packaging state:** the public GitHub repository
+  `3spitball/Nesolagus` (`origin` `https://github.com/3spitball/Nesolagus.git`)
+  has branch `main`, annotated tag `v1.0.0`, and a published
+  [`v1.0.0` release](https://github.com/3spitball/Nesolagus/releases/tag/v1.0.0)
+  whose four assets (Linux/Windows archives and `.sha256` files) come from the
+  tag-triggered CI run `51560355898`. Generated `build*/` and `dist/` trees and
+  Python caches are gitignored; the frozen Phase 4 `build/nesolagus.exe` and the
   temporary local package directory remain untracked. `tools/package_release.py`
   builds deterministic Windows/Linux archives with `.sha256` checksums and
   verifies the extracted package; repeated local win64 runs produced identical
@@ -369,6 +372,42 @@ Downloaded artifacts were inspected:
   (they match after LF normalization). `.gitattributes` now pins text
   checkouts to LF so later Windows jobs package byte-identical docs. Each CI
   run uploads archives with their own `.sha256` files.
+- Run `51558757711` is the initial CI verification record. The repository was
+  later made public and the `v1.0.0` release was published from tag-triggered
+  run `51560355898`; see
+  [Published GitHub Release](#published-github-release-v100).
+
+### Published GitHub Release (v1.0.0)
+
+The repository `3spitball/Nesolagus` is public, and the
+[`v1.0.0` GitHub Release](https://github.com/3spitball/Nesolagus/releases/tag/v1.0.0)
+was published on 2026-12-24 with tag `v1.0.0` at commit
+`9294130c2cc514206b78c09615cd95e51aa0337f`. The tag-triggered workflow `CI`
+([run `51560355898`](https://github.com/3spitball/Nesolagus/actions/runs/51560355898),
+`event=push`, `ref=v1.0.0`) passed all four jobs: Linux GCC Release 8/8 CTest
+in 9.33 s (`differential` passed, linux-x64 archive verified on Linux), Linux
+Clang Release 8/8 in 8.21 s, Windows MSVC Release 8/8 in 9.75 s (win64 archive
+verified on Windows), and Linux ASan+UBSan 8/8 in 15.35 s. The release assets
+were downloaded from that tag run and verified:
+
+| Release asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `nesolagus-v1.0.0-linux-x64.tar.gz` | 161,480 | `54ca6bb60416029cbd1680c20d0a027a193d46efb99d0a1635584430800b78c3` |
+| `nesolagus-v1.0.0-linux-x64.tar.gz.sha256` | 100 | `cd4a1d1adbe30248802c76a53b537917bb041c43caf94631e28ae7f3b2267ee5` |
+| `nesolagus-v1.0.0-win64.zip` | 143,033 | `3239823efc3627868052e138cfa17201894cbf8a0d9fcd6a73f635a86caf9e0a` |
+| `nesolagus-v1.0.0-win64.zip.sha256` | 93 | `49e3430c57d1a0b90ed5ce735383257b969a9d3a08fe66155fcf80aafa7e0e9f` |
+
+Both archive hashes match their `.sha256` files. The Linux archive contains
+the 215,288-byte Linux GCC binary (SHA-256
+`06c13cfa42bcf6ff2eced716ce09fb68b34656b243180bf1ffe6b77445e32f97`, mode
+0755, fixed mtime `2026-12-24T00:00:00Z`, uid/gid 0) and the four docs (mode
+0644). The Windows archive contains the 161,280-byte MSVC binary (SHA-256
+`0e91985fba4204c0452417e4d0009127c3b9131c824737a907e36e398ad5e914`) and
+the four docs; extracted `nesolagus.exe` locally produced `Nesolagus 0.1.0`
+and passed the UCI smoke test (`uciok`, `readyok`, `bestmove g2g3`). Packaged
+docs byte-match the repository files at the tag commit, with no CRLF in the
+Windows archive. Each release asset is publicly downloadable without
+authentication (HTTP 200).
 
 ## Usage
 
@@ -579,15 +618,18 @@ tools/                      # dev-only helpers, not shipped
 - **Release verification limits (Phase 5):** local builds and the local
   Windows x64 package used LLVM-MinGW GCC on Windows. MSVC (19.52.37032.0),
   Linux GCC (15.2.0), Linux Clang (21.1.8), and Linux ASan+UBSan builds were
-  verified in GitHub Actions run `51558757711` on GitHub-hosted `ubuntu-26.04`
-  and `windows-2025-vs2026` runners, including Linux-side and MSVC archive
-  verification. The repository `3spitball/Nesolagus` was created private and
-  no GitHub Release has been published. The engine `id name`/`--version` still
-  reports `Nesolagus 0.1.0` because `src/presets.hpp` is frozen unchanged for
-  evidence; the release archives are labeled v1.0.0. Fuzzing excludes byte
-  `0x1A` on Windows text-mode stdin and is randomized robustness evidence,
-  not an exhaustive proof. Soak/fuzz results are single-machine samples. The
-  blind club-player test remains unplanned (Phase 0 decision).
+  verified in GitHub Actions on GitHub-hosted `ubuntu-26.04` and
+  `windows-2025-vs2026` runners, including Linux-side and MSVC archive
+  verification (see [Published GitHub Release](#published-github-release-v100)).
+  Because MSVC binaries are not bit-identical across CI runs, the Windows
+  archive hash changes per run; the public `v1.0.0` release and its `.sha256`
+  files record the tag-triggered run's exact archives. The engine
+  `id name`/`--version` still reports `Nesolagus 0.1.0` because
+  `src/presets.hpp` is frozen unchanged for evidence; the release archives are
+  labeled v1.0.0. Fuzzing excludes byte `0x1A` on Windows text-mode stdin and
+  is randomized robustness evidence, not an exhaustive proof. Soak/fuzz
+  results are single-machine samples. The blind club-player test remains
+  unplanned (Phase 0 decision).
 - Exact open-window root scoring is deliberately more expensive than PVS root
   bounds (~6× at startpos depth 6) to keep candidate diagnostics exact.
 - `Seed` guarantees deterministic replay only for fixed depth/nodes, not for

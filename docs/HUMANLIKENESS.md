@@ -793,8 +793,8 @@ Status terms: **PASS** (target met on the evidence collected), **WEAK**
 | Timing: book fast; thinking time rises with complexity | Book replies are instant and excluded from complexity latency; complexity means rise across buckets at `3+2`/`5+3` (all five buckets) and in `1+0` round-robin and L6 self-play up to `[0.6,0.8)`; held-out 200 ms benchmark rises at L1–L4 then caps at ~170 ms at L5–L8; top bucket sparse (1–8 samples) and often lower | **PASS** at increment TCs and L1–L4 fixed-movetime; **WEAK** at L5–L8 under fixed `movetime 200` and in highest bucket |
 | Blind club-player test (>55% judged human at default level) | Not run (Phase 0 decision: offline metrics only); no human-classification evidence exists | **UNVERIFIED** (documented limitation) |
 | Documentation, CIs, weak metrics, license hygiene | This report; CC0 Lichess source with SHA-256; raw benchmark data, positions, and all match/eval outputs remain outside the repository; 3,200/3,200 human-eval decisions validated with 0 anomalies/issues | **PASS** |
-| Local/CI verification (MSVC, GitHub CI) | LLVM-MinGW local CTest passes: Phase 4 pre-audit Release 8/8 (9.7 s), Debug 31.1 s, ASan/UBSan 19.0 s; post-audit Phase 5 Release 8/8 (9.70 s), Debug 31.98 s, ASan/UBSan 18.35 s. GitHub Actions run 51558757711 passed on commit 45946fd: Linux GCC 15.2.0 8/8 (9.32 s, differential passed, linux-x64 package verified), Linux Clang 21.1.8 8/8 (6.95 s), Windows MSVC 19.52.37032.0 8/8 (9.83 s, win64 package verified), Linux ASan+UBSan 8/8 (14.53 s) | **PASS** on GitHub-hosted Ubuntu 26.04 / Windows Server 2025 runners; local MSVC/Linux host still unavailable |
-| Phase 5 hardening/release | Six audit findings fixed; post-audit Release/Debug/ASan CTest 8/8; 1,000 fixed-limit + 200 clocked self-play games with 0 anomalies, probability issues, or clocked time losses; 46-process malformed-input fuzz run with 0 failures; deterministic `tools/package_release.py` verified locally and in CI for win64/linux-x64; repository pushed to private `3spitball/Nesolagus` with annotated v1.0.0 tag; all four CI jobs passed (Section 10) | **PASS**; weak/failed calibration metrics stay disclosed and presets stay frozen |
+| Local/CI verification (MSVC, GitHub CI) | Local LLVM-MinGW CTest passes: Phase 4 pre-audit Release 8/8 (9.7 s), Debug 31.1 s, ASan/UBSan 19.0 s; post-audit Phase 5 Release 8/8 (9.70 s), Debug 31.98 s, ASan/UBSan 18.35 s. GitHub Actions run 51558757711 passed on commit 45946fd: Linux GCC 15.2.0 8/8 (9.32 s, differential passed, linux-x64 package verified), Linux Clang 21.1.8 8/8 (6.95 s), Windows MSVC 19.52.37032.0 8/8 (9.83 s, win64 package verified), Linux ASan+UBSan 8/8 (14.53 s). Tag-triggered run 51560355898 passed on commit 9294130: Linux GCC 8/8 (9.33 s, differential passed, package verified), Linux Clang 8/8 (8.21 s), Windows MSVC 8/8 (9.75 s, package verified), Linux ASan+UBSan 8/8 (15.35 s) | **PASS** on GitHub-hosted Ubuntu 26.04 / Windows Server 2025 runners; local MSVC/Linux host still unavailable |
+| Phase 5 hardening/release | Six audit findings fixed; post-audit Release/Debug/ASan CTest 8/8; 1,000 fixed-limit + 200 clocked self-play games with 0 anomalies, probability issues, or clocked time losses; 46-process malformed-input fuzz run with 0 failures; deterministic `tools/package_release.py` verified locally and in CI for win64/linux-x64; public `3spitball/Nesolagus` with annotated v1.0.0 tag and published [v1.0.0 GitHub Release](https://github.com/3spitball/Nesolagus/releases/tag/v1.0.0) carrying the tag-run Linux/Windows archives and `.sha256` files; all four tag-run CI jobs passed (Section 10) | **PASS**; weak/failed calibration metrics stay disclosed and presets stay frozen |
 
 **Phase 4 exit assessment:** The Phase 4 exit criterion in `PLAN.md` is
 measurement of the Section 7 metrics against held-out data with confidence
@@ -805,11 +805,10 @@ or below the only available reference, and blunder matching succeeds only for
 L4–L6 overall against the sampled 1400–1800 cohort. Time safety, clock
 behavior at increment TCs, style activity, opening variety, book speed, and
 the overall L4–L6 blunder rate are supported. The blind club-player test,
-per-level target-cohort human data, external release actions (visibility
-change, GitHub Release publication), and all remaining external release checks
-stay unverified; Phase 5 local hardening, GitHub Actions CI, and release
-packaging work are recorded in the scorecard, Section 10, and
-`README.md`/`docs/DESIGN.md`.
+per-level target-cohort human data, and clock-pressure blunder response stay
+unverified. Phase 5 local hardening, GitHub Actions CI, repository
+publication, and the published `v1.0.0` GitHub Release are recorded in the
+scorecard, Section 10, and `README.md`/`docs/DESIGN.md`.
 
 ## 10. Limitations and Unverified Items
 
@@ -818,23 +817,26 @@ packaging work are recorded in the scorecard, Section 10, and
 - **MSVC and Linux builds were verified in CI, not on the local machine.**
   This desktop has no MSVC toolset and no Linux toolchain/WSL distro, so local
   checks and the local Windows x64 package used LLVM-MinGW GCC. GitHub Actions
-  run `51558757711` passed all four jobs on commit `45946fd`: Linux GCC 15.2.0
-  (CTest 8/8 in 9.32 s, `differential` passed, linux-x64 tar.gz built and
-  verified on Linux), Linux Clang 21.1.8 (8/8 in 6.95 s), Windows MSVC
-  19.52.37032.0 (8/8 in 9.83 s, win64 zip built and verified), and Linux
-  ASan+UBSan (8/8 in 14.53 s; leak detection on). The downloaded Linux archive
-  (158,693 bytes; SHA-256
-  `dae5b1b3c0aca1fcda4fbf20014c0610e96c6ff3ad4b31f6abb23f4fa21b7bb8`), Windows
-  archive (140,800 bytes; SHA-256
-  `f8cda190349a0e420955c771f83d548868bd4ee94b02c516503033b2a7b211f3`), and all
-  three raw binary artifacts were inspected; archive checksums matched their
-  `.sha256` files, packaged files matched the committed docs (the Windows
-  runner's docs differed only by CRLF checkout line endings; `.gitattributes`
-  now pins LF), and the downloaded MSVC binary ran locally (`Nesolagus 0.1.0`,
-  `uciok`, `readyok`, `bestmove g2g3`). The repository
-  `3spitball/Nesolagus` was created private and no GitHub Release has been
-  published. The full CI artifact details are in `README.md` and
-  `docs/DESIGN.md`.
+  run `51558757711` passed all four jobs on commit `45946fd` (initial Linux
+  archive 158,693 bytes / SHA-256
+  `dae5b1b3c0aca1fcda4fbf20014c0610e96c6ff3ad4b31f6abb23f4fa21b7bb8`; initial
+  Windows archive 140,800 bytes / SHA-256
+  `f8cda190349a0e420955c771f83d548868bd4ee94b02c516503033b2a7b211f3`; the Windows
+  runner's docs differed only by CRLF checkout line endings, and
+  `.gitattributes` now pins LF). The docs-updated commit `9294130` and
+  annotated tag `v1.0.0` then passed tag-triggered run `51560355898`: Linux
+  GCC 15.2.0 (CTest 8/8 in 9.33 s, `differential` passed, linux-x64 tar.gz
+  built and verified on Linux), Linux Clang 21.1.8 (8/8 in 8.21 s), Windows
+  MSVC 19.52.37032.0 (8/8 in 9.75 s, win64 zip built and verified), and Linux
+  ASan+UBSan (8/8 in 15.35 s; leak detection on). The repository
+  `3spitball/Nesolagus` is now public and the
+  [`v1.0.0` GitHub Release](https://github.com/3spitball/Nesolagus/releases/tag/v1.0.0)
+  was published on 2026-12-24 from the tag run's archives; both archive hashes
+  match their released `.sha256` files, packaged docs byte-match the repository
+  LF files at the tag, the Windows archive contains the 161,280-byte MSVC
+  binary, and extracted `nesolagus.exe` ran locally (`Nesolagus 0.1.0`,
+  `uciok`, `readyok`, `bestmove g2g3`). Full CI artifact and release details
+  are in `README.md` and `docs/DESIGN.md`.
 - **No tuning on held-out data:** presets are frozen unchanged from Phase 3
   (only the clock-safety fix changed time behavior). The held-out human
   metrics were inspected once after freeze and did not drive changes. This
@@ -874,10 +876,11 @@ packaging work are recorded in the scorecard, Section 10, and
   soak/self-play checks, and added deterministic release packaging
   (`tools/package_release.py`, exercised locally for win64 and in CI for
   win64/linux-x64). It then initialized a local git repository, pushed the
-  commit + annotated `v1.0.0` tag to GitHub `3spitball/Nesolagus` (created
-  private), and passed all four GitHub Actions CI jobs, including Linux
-  GCC/Clang Release, Windows MSVC Release, and Linux ASan+UBSan, with
-  linux-x64 and win64 archives verified and uploaded with checksums. It did
+  commit + annotated `v1.0.0` tag to GitHub `3spitball/Nesolagus`, made the
+  repository public, and published the `v1.0.0` GitHub Release from the
+  tag-triggered CI run; all four jobs passed (Linux GCC/Clang Release, Windows
+  MSVC Release, and Linux ASan+UBSan), with linux-x64 and win64 archives
+  verified and attached with `.sha256` checksums. It did
   not re-tune the frozen presets or run new human evaluation, so every
   calibration number above remains a Phase 4 measurement. Phase 5 changed
   `src/uci.cpp`, `src/search.cpp`, `src/board.cpp`, tests, docs, and dev

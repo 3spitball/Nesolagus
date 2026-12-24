@@ -1167,10 +1167,13 @@ changed for the fixes below; tests and dev tooling also changed.
   GCC, Linux Clang, and Windows MSVC; the Linux GCC and Windows MSVC jobs run
   the packager with default verification and upload the release archive +
   checksum.
-- **Repository:** GitHub repository `3spitball/Nesolagus` (created private;
-  `origin` `https://github.com/3spitball/Nesolagus.git`), branch `main`, and
-  annotated `v1.0.0` tag. The initial push triggered CI run `51558757711`,
-  which passed all four jobs (below). Generated `build*/` and `dist/` trees are
+- **Repository:** public GitHub repository `3spitball/Nesolagus` (`origin`
+  `https://github.com/3spitball/Nesolagus.git`), branch `main`, annotated
+  `v1.0.0` tag, and a published
+  [`v1.0.0` release](https://github.com/3spitball/Nesolagus/releases/tag/v1.0.0).
+  The initial push triggered CI run `51558757711`; the tag-triggered run
+  `51560355898` passed all four jobs on commit `9294130` and supplied the
+  four release assets (below). Generated `build*/` and `dist/` trees are
   gitignored; the frozen Phase 4 `build/nesolagus.exe` and temporary local
   package directory remain outside version control.
 
@@ -1204,14 +1207,51 @@ passed on commit `45946fdccf6d72fcccc5a8b2f04524aa812f9a15` (2026-12-24):
   CI rerun uploads archives with their own `.sha256` files, so hashes for
   later docs-only commits are recorded there.
 
+### Tag-triggered CI and published GitHub Release
+
+After the docs/.gitattributes update, `main` and tag `v1.0.0` point to
+`9294130c2cc514206b78c09615cd95e51aa0337f`. The tag-triggered workflow `CI`
+([run `51560355898`](https://github.com/3spitball/Nesolagus/actions/runs/51560355898),
+`event=push`, `ref=v1.0.0`) passed all four jobs on 2026-12-24:
+
+| Job | CTest | Packaging / artifacts |
+| --- | --- | --- |
+| Linux GCC Release | 8/8 in 9.33 s; `differential` passed with `python-chess` | `nesolagus-release-linux-x64` built and verified on Linux |
+| Linux Clang Release | 8/8 in 8.21 s; `differential` skipped | raw binary artifact |
+| Windows MSVC Release | 8/8 in 9.75 s; `differential` skipped | `nesolagus-release-win64` built and verified on Windows |
+| Linux ASan+UBSan | 8/8 in 15.35 s; leak detection on | none |
+
+The repository was made public and the
+[`v1.0.0` GitHub Release](https://github.com/3spitball/Nesolagus/releases/tag/v1.0.0)
+was published on 2026-12-24 with four assets from that run:
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `nesolagus-v1.0.0-linux-x64.tar.gz` | 161,480 | `54ca6bb60416029cbd1680c20d0a027a193d46efb99d0a1635584430800b78c3` |
+| `nesolagus-v1.0.0-linux-x64.tar.gz.sha256` | 100 | `cd4a1d1adbe30248802c76a53b537917bb041c43caf94631e28ae7f3b2267ee5` |
+| `nesolagus-v1.0.0-win64.zip` | 143,033 | `3239823efc3627868052e138cfa17201894cbf8a0d9fcd6a73f635a86caf9e0a` |
+| `nesolagus-v1.0.0-win64.zip.sha256` | 93 | `49e3430c57d1a0b90ed5ce735383257b969a9d3a08fe66155fcf80aafa7e0e9f` |
+
+Both archive hashes match their `.sha256` files. The Linux archive contains
+the 215,288-byte Linux GCC binary (SHA-256
+`06c13cfa42bcf6ff2eced716ce09fb68b34656b243180bf1ffe6b77445e32f97`, mode
+0755, docs 0644, fixed mtime 2026-12-24T00:00:00Z, uid/gid 0); the Windows
+archive contains the 161,280-byte MSVC binary (SHA-256
+`0e91985fba4204c0452417e4d0009127c3b9131c824737a907e36e398ad5e914`) and the
+four docs. Packaged docs byte-match the repository files at tag commit
+`9294130` with no CRLF in the Windows zip. Extracted Windows `nesolagus.exe`
+ran locally with `--version` output `Nesolagus 0.1.0` and UCI smoke
+`uciok`/`readyok`/`bestmove g2g3`. All four assets were confirmed publicly
+downloadable (HTTP 200) from the release.
+
 ### Remaining unverified items (Phase 5)
 
 - **Environment limits:** MSVC and Linux builds were verified only on
   GitHub-hosted CI runners (`windows-2025-vs2026`, `ubuntu-26.04`) because this
   local machine has no MSVC toolset and no Linux toolchain/WSL distro. Local
   builds and the local Windows package remain LLVM-MinGW Windows x64 artifacts.
-  The repository was created private and no GitHub Release has been published;
-  artifact retention follows GitHub's default policy.
+  The public repository and `v1.0.0` release are verified; CI artifacts remain
+  subject to GitHub's retention policy.
 - **Fuzzing scope:** randomized robustness evidence only, not exhaustive; the
   Windows text-mode `0x1A` byte and leak detection are excluded as noted above.
 - **No retuning or new human evaluation:** frozen v1.0 presets ship unchanged;

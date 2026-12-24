@@ -54,7 +54,7 @@ COMPLEXITY_LABELS = [
 PHASES = ("opening", "middlegame", "endgame")
 PHASE_PIECE_POINTS = {chess.QUEEN: 9, chess.ROOK: 5, chess.BISHOP: 3, chess.KNIGHT: 3} if chess else {}
 STYLES = ("Balanced", "Solid", "Aggressive")
-SF_CACHE_SCHEMA = 1
+SF_CACHE_SCHEMA = 2
 
 
 # ---------------------------------------------------------------------------
@@ -113,16 +113,7 @@ def percentile(sorted_values, q):
     return h._percentile(sorted_values, q)
 
 
-def complexity_bucket(value):
-    try:
-        v = float(value)
-    except (TypeError, ValueError):
-        v = 0.0
-    if not (v > 0.0):
-        v = 0.0
-    if v > 1.0:
-        v = 1.0
-    return min(4, int(v * 5.0))
+complexity_bucket = h.complexity_bucket
 
 
 # ---------------------------------------------------------------------------
@@ -189,17 +180,6 @@ def scan_headers(block):
         else:
             break
     return headers
-
-
-def _file_sha256(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        while True:
-            chunk = handle.read(1024 * 1024)
-            if not chunk:
-                break
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def ensure_source(source, cache_path=None, quiet=False):
@@ -273,7 +253,7 @@ def extract_positions(args):
     if args.min_ply < 1 or args.max_ply < args.min_ply:
         raise h.HarnessError("need 1 <= --min-ply <= --max-ply")
     local_source, url_label = ensure_source(args.source, args.cache, args.quiet)
-    source_sha256 = _file_sha256(local_source)
+    source_sha256 = h.file_sha256(local_source)
     source_bytes = os.path.getsize(local_source)
     rng = random.Random(args.seed)
     reservoirs = [[] for _ in bands]
@@ -288,7 +268,6 @@ def extract_positions(args):
         "skipped_short_game": 0,
         "skipped_forced_position": 0,
     }
-    band_eligible_games = [0 for _ in bands]
     started = time.time()
     raw_handle, text_stream = open_pgn_stream(local_source)
     try:
@@ -381,7 +360,6 @@ def extract_positions(args):
                 "site": headers.get("Site", ""),
                 "utc_date": headers.get("UTCDate", ""),
             }
-            band_eligible_games[band_index] += 1
             eligible_seen[band_index] += 1
             k = args.per_band
             reservoir = reservoirs[band_index]
@@ -481,6 +459,8 @@ class StockfishEvaluator:
         self.hash_mb = hash_mb
         self.cache_path = cache_path
         self.config = {
+            "path": os.path.abspath(path) if path else None,
+            "file": h.file_fingerprint(path),
             "sf_depth": depth,
             "threads": threads,
             "hash_mb": hash_mb,
@@ -752,7 +732,7 @@ def _policy_metrics(decision, human_move, nll_floor):
 
     def sort_key(item):
         index, cand = item
-        return (-float(cand.get("probability", 0.0)), -int(cand.get("deep_score", 0)), index)
+        return (-float(cand.get("probability", 0.0)), -int(cand.get("deep", 0)), index)
 
     ordered = [cand for _, cand in sorted(enumerate(candidates), key=sort_key)]
     rank = None
@@ -826,12 +806,43 @@ def _blunder_profile(records, include_complexity=True):
     return profile
 
 
-def evaluate_level_style(args, positions, level, style, sf, human_base_records, positions_sig, out_dir):
-    label = "Level%d_%s" % (level, style)
-    slug = "level%d_%s" % (level, style.lower())
-    result_path = os.path.join(out_dir, slug + ".json")
-    config = {
+def _paired_blunder(engine_records, human_records):
+    """Paired engine-minus-human blunder delta, CI, and 2x2 counts."""
+    human_by_id = {record["id"]: record for record in human_records}
+    diffs = []
+    counts = {"both": 0, "engine_only": 0, "human_only": 0, "neither": 0}
+    for record in engine_records:
+        human = human_by_id.get(record["id"])
+        if (
+            human is None
+            or record.get("loss_cp") is None
+            or human.get("loss_cp") is None
+        ):
+            continue
+        engine_blunder = record["loss_cp"] >= BLUNDER_CP
+        human_blunder = human["loss_cp"] >= BLUNDER_CP
+        diffs.append(100.0 * (int(engine_blunder) - int(human_blunder)))
+        if engine_blunder and human_blunder:
+            counts["both"] += 1
+        elif engine_blunder:
+            counts["engine_only"] += 1
+        elif human_blunder:
+            counts["human_only"] += 1
+        else:
+            counts["neither"] += 1
+    summary = mean_ci(diffs)
+    return {
+        "n": len(diffs),
+        "mean_delta_pp": summary["mean"],
+        "ci95_pp": summary["ci95"],
+        "counts": counts,
+    }
+
+
+def _level_config(args, level, style):
+    return {
         "engine": os.path.abspath(args.engine),
+        "engine_file": h.file_fingerprint(args.engine),
         "level": level,
         "style": style,
         "movetime_ms": args.movetime_ms,
@@ -844,11 +855,19 @@ def evaluate_level_style(args, positions, level, style, sf, human_base_records, 
         if not args.stockfish or args.no_stockfish
         else {
             "path": os.path.abspath(args.stockfish),
+            "file": h.file_fingerprint(args.stockfish),
             "depth": args.sf_depth,
             "threads": args.sf_threads,
             "hash_mb": args.sf_hash_mb,
         },
     }
+
+
+def evaluate_level_style(args, positions, level, style, sf, human_base_records, positions_sig, out_dir):
+    label = "Level%d_%s" % (level, style)
+    slug = "level%d_%s" % (level, style.lower())
+    result_path = os.path.join(out_dir, slug + ".json")
+    config = _level_config(args, level, style)
     if args.resume and os.path.isfile(result_path):
         try:
             with open(result_path, "r", encoding="utf-8") as handle:
@@ -1091,6 +1110,7 @@ def evaluate_level_style(args, positions, level, style, sf, human_base_records, 
             "loss_cap_cp": LOSS_CAP_CP,
             "engine": engine_profile,
             "human": human_profile,
+            "paired": _paired_blunder(engine_records, human_records),
             "delta_blunder_rate": {
                 "overall": (
                     round(

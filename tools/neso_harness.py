@@ -5,6 +5,7 @@ Requires Python 3.7+ and the standard library only. `cutechess-cli` is an
 external development dependency; nothing here is shipped in the engine binary.
 """
 
+import hashlib
 import math
 import os
 import queue
@@ -39,6 +40,48 @@ class PgnGame:
     moves: list
     first_move: object
     termination: str
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def file_fingerprint(path):
+    """Return a JSON-safe identity for an existing file, or None."""
+    if not path or not os.path.isfile(path):
+        return None
+    absolute = os.path.abspath(path)
+    return {
+        "path": absolute,
+        "size": os.path.getsize(absolute),
+        "sha256": file_sha256(absolute),
+    }
+
+
+def engine_spec_fingerprint(spec):
+    """Serialize an EngineSpec plus the identity of files it references."""
+    files = {}
+    for value in [spec.cmd] + list(spec.args):
+        fingerprint = file_fingerprint(value)
+        if fingerprint is not None:
+            files[fingerprint["path"]] = {
+                "size": fingerprint["size"],
+                "sha256": fingerprint["sha256"],
+            }
+    return {
+        "name": spec.name,
+        "cmd": spec.cmd,
+        "options": [list(option) for option in spec.options],
+        "args": list(spec.args),
+        "files": files,
+    }
 
 
 ENGINE_NAME_RE = re.compile(r"^[^\s;(),]+$")
@@ -535,20 +578,24 @@ def _median(sorted_values):
     return (sorted_values[mid - 1] + sorted_values[mid]) / 2.0
 
 
+def complexity_bucket(value):
+    """Map a complexity score to one of five buckets (clamped to [0, 1])."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        v = 0.0
+    if not (v > 0.0):
+        v = 0.0
+    if v > 1.0:
+        v = 1.0
+    return min(4, int(v * 5.0))
+
+
 def timing_buckets(events):
     """Bucket (complexity, latency_ms) pairs into five complexity bands."""
     bins = [[] for _ in range(5)]
     for complexity, latency in events:
-        try:
-            value = float(complexity)
-        except (TypeError, ValueError):
-            value = 0.0
-        if not (value > 0.0):
-            value = 0.0
-        if value > 1.0:
-            value = 1.0
-        index = min(4, int(value * 5.0))
-        bins[index].append(float(latency))
+        bins[complexity_bucket(complexity)].append(float(latency))
     labels = [
         "[0.0,0.2)",
         "[0.2,0.4)",
@@ -780,6 +827,7 @@ def analyze_match(pgn_text, log_text, engine_order=None):
     locks_total = 0
     fallbacks_total = 0
     issues = []
+    issue_count = 0
     anomalies = []
     latencies = []
     margins = []
@@ -887,6 +935,7 @@ def analyze_match(pgn_text, log_text, engine_order=None):
                         )
                 for issue in decision_issues:
                     st["issues"] += 1
+                    issue_count += 1
                     if len(issues) < 20:
                         issues.append("%s: %s" % (name, issue))
 
@@ -961,36 +1010,7 @@ def analyze_match(pgn_text, log_text, engine_order=None):
     }
 
     ratings, ratings_converged = fit_ratings(order, pair_points)
-    elo = None
-    if len(order) == 2 and all(
-        engine_table[name]["games"] > 0 for name in order
-    ):
-        a, b = order
-        st = engine_table[a]
-        n = st["games"]
-        score = st["score"]
-        p = score / n
-        elo_value = None
-        if 0.0 < p < 1.0:
-            elo_value = -400.0 * math.log10(1.0 / p - 1.0)
-        ci = None
-        if n > 1:
-            w, d, l = st["wins"], st["draws"], st["losses"]
-            variance = (w * 1.0 + d * 0.25 + l * 0.0) / n - p * p
-            variance *= n / (n - 1.0)
-            se_mean = math.sqrt(max(variance, 0.0) / n)
-            if 0.0 < p < 1.0 and se_mean > 0.0:
-                slope = 400.0 / (math.log(10.0) * p * (1.0 - p))
-                ci = 1.96 * slope * se_mean
-        elo = {
-            "engine_a": a,
-            "engine_b": b,
-            "score_a": round(score, 2),
-            "games": n,
-            "score_pct": round(100.0 * p, 1),
-            "elo_diff": round(elo_value, 1) if elo_value is not None else None,
-            "elo_ci95": round(ci, 1) if ci is not None else None,
-        }
+    elo = pair_elo(order, engine_table)
 
     return {
         "games": len(games),
@@ -1016,7 +1036,7 @@ def analyze_match(pgn_text, log_text, engine_order=None):
             "mistakes": mistakes_total,
             "mate_locks": locks_total,
             "fallbacks": fallbacks_total,
-            "probability_issues": len(issues),
+            "probability_issues": issue_count,
             "probability_issue_samples": issues,
         },
         "latency_ms": latency_stats,

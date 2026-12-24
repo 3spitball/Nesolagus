@@ -146,12 +146,30 @@ def _format_pgn(headers, san_moves, result, reason, start_fen=None):
     lines.append("")
     lines.append("{%s}" % reason)
     lines.append("")
+
+    move_number = 1
+    white_to_move = True
+    if start_fen is not None:
+        fields = start_fen.split()
+        if len(fields) >= 2 and fields[1] == "b":
+            white_to_move = False
+        if len(fields) >= 6:
+            try:
+                move_number = max(1, int(fields[5]))
+            except ValueError:
+                pass
+
     tokens = []
     for index, san in enumerate(san_moves):
-        if index % 2 == 0:
-            tokens.append("%d. %s" % (index // 2 + 1, san))
+        if white_to_move:
+            tokens.append("%d. %s" % (move_number, san))
+        elif index == 0:
+            tokens.append("%d... %s" % (move_number, san))
         else:
             tokens.append(san)
+        if not white_to_move:
+            move_number += 1
+        white_to_move = not white_to_move
     tokens.append(result)
     text = " ".join(tokens)
     # Wrap long movetext for readable PGN at roughly 80 columns.
@@ -456,10 +474,10 @@ def run_fixed(args):
                         complexity, (int, float)
                     ):
                         complexity_latency.append((float(complexity), latency_ms))
-                    for issue in decision_issues:
-                        st["issues"] += 1
-                        if len(probability_issues) < 20:
-                            probability_issues.append("%s: %s" % (name, issue))
+                for issue in decision_issues:
+                    st["issues"] += 1
+                    if len(probability_issues) < 20:
+                        probability_issues.append("%s: %s" % (name, issue))
                 if not moves_uci:
                     first_moves[move.uci()] += 1
                 san_moves.append(board.san(move))
@@ -633,6 +651,23 @@ def run_clocked(args):
         raise h.HarnessError("clocked self-play requires --tc (e.g. 1+0, 3+2)")
     if args.vary_seed:
         raise h.HarnessError("--vary-seed is only supported in fixed mode")
+    fixed_only = [
+        flag
+        for flag, used in (
+            ("--fen", args.fen is not None),
+            ("--limit-kind", args.limit_kind != "depth"),
+            ("--limit", args.limit != 8),
+            ("--max-plies", args.max_plies != 240),
+            ("--no-swap", args.no_swap),
+            ("--no-claim-draw", args.no_claim_draw),
+            ("--move-timeout", args.move_timeout != 60.0),
+        )
+        if used
+    ]
+    if fixed_only:
+        raise h.HarnessError(
+            "%s only supported in fixed mode" % ", ".join(fixed_only)
+        )
     spec_w, spec_b = prepare_specs(args)
     out_dir = args.out_dir
     os.makedirs(out_dir, exist_ok=True)

@@ -79,17 +79,6 @@ def _merge_engine_stats(target, source):
     merge_mean("noise_abs_mean", old_candidates, new_candidates)
 
 
-def _stats_from_samples(samples):
-    ordered = sorted(samples)
-    return {
-        "count": len(ordered),
-        "min": ordered[0] if ordered else None,
-        "median": h._median(ordered),
-        "p90": h._percentile(ordered, 0.9),
-        "max": ordered[-1] if ordered else None,
-    }
-
-
 def _merge_timing_buckets(target, source):
     if not target:
         return [
@@ -248,13 +237,15 @@ def aggregate_pairings(pair_records):
     }
 
 
-def _pair_meta(spec_a, spec_b, tc, games, maxmoves):
+def _pair_meta(spec_a, spec_b, tc, games, maxmoves, srand=None, concurrency=1):
     return {
-        "engine_a": spec_a.name,
-        "engine_b": spec_b.name,
+        "engine_a": h.engine_spec_fingerprint(spec_a),
+        "engine_b": h.engine_spec_fingerprint(spec_b),
         "tc": tc,
         "games": games,
         "maxmoves": maxmoves,
+        "srand": srand,
+        "concurrency": concurrency,
     }
 
 
@@ -275,7 +266,7 @@ def run_pairing(
     pgn_path = os.path.join(out_dir, prefix + ".pgn")
     log_path = os.path.join(out_dir, prefix + ".log")
     json_path = os.path.join(out_dir, prefix + ".json")
-    meta = _pair_meta(spec_a, spec_b, tc, games, maxmoves)
+    meta = _pair_meta(spec_a, spec_b, tc, games, maxmoves, srand, concurrency)
     if resume and all(os.path.isfile(path) for path in (pgn_path, log_path, json_path)):
         import json
 

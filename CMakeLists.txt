@@ -88,6 +88,10 @@ if(NESOLAGUS_BUILD_TESTS)
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/uci_client.py $<TARGET_FILE:nesolagus>
     )
     add_test(
+      NAME tool_unit_tests
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tools.py
+    )
+    add_test(
       NAME differential
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/differential.py $<TARGET_FILE:nesolagus_dump> --quick
     )

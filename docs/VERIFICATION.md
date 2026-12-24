@@ -32,8 +32,50 @@ unchanged.
   `5919e6de8326f0fa6c4bae8d72914036a1166f2acee07b6dca86da4b60d17a7d`).
   Extraction, packaged docs match, `--version` (`Nesolagus 1.0.1`), and UCI
   smoke (`bestmove g2g3`) were verified.
-- **CI / release:** recorded below once the v1.0.1 commit is pushed and the
-  tag-triggered workflow and release are published.
+- **CI (2026-12-24):** `main` and annotated tag `v1.0.1` point to
+  `cf99d88e8bfc27358b3dfe2cced6e07c16de9646`. The main push run
+  [`51671041900`](https://github.com/3spitball/Nesolagus/actions/runs/51671041900)
+  and tag-triggered run
+  [`51671051754`](https://github.com/3spitball/Nesolagus/actions/runs/51671051754)
+  (`event=push`, `ref=v1.0.1`) both passed all four jobs; the tag run's
+  "Verify tag matches source version" step confirmed `v1.0.1`.
+
+  | Job (tag run) | Runner / toolchain | CTest | Packaging / artifacts |
+  | --- | --- | --- | --- |
+  | Linux GCC Release | `ubuntu-26.04`, GCC 15.2.0 | 9/9 in 9.08 s; `differential` passed with `python-chess` | `nesolagus-v1.0.1-linux-x64.tar.gz` (146,672 bytes; SHA-256 `185fe186d871c8d52e2c0225305b0a99b2365e3d66f8fc29e49ba23ff0c22686`) verified on Linux (`--version` `Nesolagus 1.0.1`, smoke `bestmove g2g3`); binary 219,400 bytes, SHA-256 `a3afa0e1eba47b4da49a536ebef5cddf362841d13c06b0afb3b2982cb1917a08`; artifacts `nesolagus-release-linux-x64` and `nesolagus-linux-gcc-binary` |
+  | Linux Clang Release | `ubuntu-26.04`, Clang 21.1.8 | 9/9 in 6.65 s; `differential` skipped | binary 195,624 bytes, SHA-256 `1a453fe8a5d7024319a8d072b827b50300008316653307c47330df64d9c22832`; artifact `nesolagus-linux-clang-binary` |
+  | Windows MSVC Release | `windows-2025-vs2026`, MSVC 19.52.37032.0 | 9/9 in 9.62 s; `differential` skipped | `nesolagus-v1.0.1-win64.zip` (126,406 bytes; SHA-256 `faa2be151f201b20b896dc261afb2549275bd19306b130b11e382dc56419ce60`) verified on Windows (`--version` `Nesolagus 1.0.1`, smoke `bestmove g2g3`); binary 164,864 bytes, SHA-256 `74370af3b850f094b9fead5cf4d87e1b515ec46712dc9e805cd9336449e99046`; artifacts `nesolagus-release-win64` and `nesolagus-windows-msvc-binary` |
+  | Linux ASan+UBSan | `ubuntu-26.04`, Clang 21.1.8, RelWithDebInfo | 9/9 in 17.26 s; `differential` skipped; leak detection on | none |
+- **Artifact inspection:** the downloaded tag-run archives contain the
+  expected file sets (binary plus `LICENSE`, `README.md`, `docs/DESIGN.md`,
+  `docs/HUMANLIKENESS.md`) and each archive SHA-256 matches its `.sha256`
+  file. Packaged docs match the repository at `cf99d88` byte-for-byte
+  (`README.md` `149c616217c1527223d5c725fb4cc12856e4e6bd002c86c88840a232a6b065d1`,
+  `docs/DESIGN.md` `554c118fce24d84031e7eef510bb423605e09bba3af79b76b8484bff0266ed28`,
+  `docs/HUMANLIKENESS.md` `66421776d8d1e2ed9ca18f91253ee96dede9dddbc33d9b167f8321b1ecedcfc7`,
+  `LICENSE` `c622272b691620096d42b30b66b80b54ed977218364cd99d794da35e9085d75e`).
+  The Linux tar.gz has binary mode 0755, docs 0644, uid/gid 0, and fixed
+  mtime 2026-12-24T00:00:00Z; the win64 zip entries use fixed date
+  2026-12-24 00:00:00 with modes 0755/0644. The zip's `nesolagus.exe` and the
+  tar.gz's `nesolagus` match the raw `nesolagus-windows-msvc-binary` and
+  `nesolagus-linux-gcc-binary` artifacts; extracted `nesolagus.exe` ran
+  locally reporting `Nesolagus 1.0.1` and produced `uciok`, `readyok`, and
+  `bestmove g2g3` in the UCI smoke test.
+- **Published GitHub Release:**
+  [`v1.0.1`](https://github.com/3spitball/Nesolagus/releases/tag/v1.0.1)
+  (release ID `496635592`) was published on 2026-12-24T21:39:06Z with four
+  assets from the tag run; all four were downloaded publicly and matched the
+  hashes below:
+
+  | Asset | Bytes | SHA-256 |
+  | --- | ---: | --- |
+  | `nesolagus-v1.0.1-linux-x64.tar.gz` | 146,672 | `185fe186d871c8d52e2c0225305b0a99b2365e3d66f8fc29e49ba23ff0c22686` |
+  | `nesolagus-v1.0.1-linux-x64.tar.gz.sha256` | 100 | `8d76c555f3dd48018ae99ca47ffbc7f3accbf9c711293265c385f4762a5f209d` |
+  | `nesolagus-v1.0.1-win64.zip` | 126,406 | `faa2be151f201b20b896dc261afb2549275bd19306b130b11e382dc56419ce60` |
+  | `nesolagus-v1.0.1-win64.zip.sha256` | 93 | `e5efaa095f1392e58134f3c3544b90b93694b5ea9548ce84528dac8391eebe0e` |
+
+  This verification entry is a post-tag docs-only commit; tag `v1.0.1`
+  remains at `cf99d88` and release assets are those built by its tag run.
 
 ## v1.0.0 and earlier (historical record)
 

@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux GCC Release
+            os: ubuntu-latest
+            cc: gcc
+            cxx: g++
+            install_chess: true
+            package_platform: linux-x64
+            binary_path: build/nesolagus
+            artifact_name: nesolagus-linux-gcc-binary
+          - name: Linux Clang Release
+            os: ubuntu-latest
+            cc: clang
+            cxx: clang++
+            install_chess: false
+            package_platform: ""
+            binary_path: build/nesolagus
+            artifact_name: nesolagus-linux-clang-binary
+          - name: Windows MSVC Release
+            os: windows-latest
+            cc: ""
+            cxx: ""
+            install_chess: false
+            package_platform: win64
+            binary_path: build/Release/nesolagus.exe
+            artifact_name: nesolagus-windows-msvc-binary
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install python-chess (dev-only, Linux GCC job)
+        if: matrix.install_chess
+        run: python -m pip install python-chess
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package and verify release archive (Linux GCC, Windows MSVC)
+        if: matrix.package_platform != ''
+        run: python tools/package_release.py --binary "${{ matrix.binary_path }}" --platform "${{ matrix.package_platform }}" --version 1.0.0 --out-dir dist
+
+      - name: Upload engine binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.binary_path }}
+          if-no-files-found: error
+
+      - name: Upload release archive and checksum
+        if: matrix.package_platform != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: nesolagus-release-${{ matrix.package_platform }}
+          path: dist/nesolagus-v1.0.0-${{ matrix.package_platform }}*
+          if-no-files-found: error
+
+  sanitizers:
+    name: Linux ASan+UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNESOLAGUS_SANITIZE=ON
+        env:
+          CC: clang
+          CXX: clang++
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1

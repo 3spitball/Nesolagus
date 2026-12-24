@@ -1,0 +1,8 @@
+#pragma once
+
+// Generated at configure time from data/book.txt (see CMakeLists.txt).
+namespace nesolagus {
+
+inline constexpr const char* kBookText = R"NESOLAGUS_BOOK(@NESOLAGUS_BOOK_TEXT@)NESOLAGUS_BOOK";
+
+}  // namespace nesolagus

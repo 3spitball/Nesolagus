@@ -1,0 +1,24 @@
+# Build directories and generated artifacts
+/build*/
+/cmake-build-*/
+/dist/
+CMakeFiles/
+CMakeCache.txt
+.ninja_deps
+.ninja_log
+
+# Compiled objects / binaries
+*.exe
+*.obj
+*.o
+*.a
+*.pdb
+*.ilk
+*.lib
+*.dll
+
+# IDE / Python caches
+.vs/
+.vscode/
+__pycache__/
+*.pyc
